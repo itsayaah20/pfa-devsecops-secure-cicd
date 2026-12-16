@@ -232,3 +232,10 @@ __pycache__/
 
 # Temporary workflow backups
 *.bak
+# Projet DevSecOps (guide, section 15.2)
+*.db
+reports/
+.terraform/
+*.tfstate*
+*.tfplan
+*.pem
