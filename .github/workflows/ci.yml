@@ -1,4 +1,4 @@
-
+﻿
 name: DevSecOps - Secure CI/CD
 
 on:
@@ -68,19 +68,34 @@ jobs:
         run: semgrep scan --config p/default --error .
 
   trivy:
-    name: Security Vulnerability Scan - Trivy
+    name: Container Security - Trivy
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run Trivy filesystem scan
+      - name: Trivy Filesystem Scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+
+      - name: Build Docker Image
+        run: docker build -t pfa-devsecops:ci .
+
+      - name: Trivy Docker Image Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: pfa-devsecops:ci
+          scanners: vuln
+          vuln-type: os,library
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           format: table
