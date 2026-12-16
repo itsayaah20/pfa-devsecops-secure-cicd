@@ -1,12 +1,4 @@
-<<<<<<< HEAD
-jobs:
-  test:
-    ...
 
-  semgrep:
-    name: SAST - Semgrep
-=======
-﻿
 name: DevSecOps - Secure CI/CD
 
 on:
@@ -34,7 +26,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
       - name: Run automated tests
         run: python -m pytest -v
@@ -66,22 +60,28 @@ jobs:
           python-version: "3.12"
 
       - name: Install Semgrep
-        run: python -m pip install semgrep
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install semgrep
 
       - name: Run Semgrep security scan
-        run: semgrep scan --config p/default --error app/
+        run: semgrep scan --config p/default --error .
 
   trivy:
-    name: Container Security - Trivy
->>>>>>> 56a8eca (fix: restore complete DevSecOps CI/CD pipeline)
+    name: Security Vulnerability Scan - Trivy
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Semgrep
-        run: python -m pip install semgrep
-
-      - name: Run Semgrep security scan
-        run: semgrep scan --config p/default --error app/
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
