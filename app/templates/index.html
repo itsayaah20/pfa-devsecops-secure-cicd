@@ -1,16 +1,17 @@
-﻿<!DOCTYPE html>
+﻿<!doctype html>
 <html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DevSecOps Security Portal</title>
-</head>
+<head><meta charset="utf-8"><title>TaskApp</title></head>
 <body>
-    <main>
-        <h1>DevSecOps Security Portal</h1>
-        <p>Secure CI/CD Pipeline Demonstration</p>
-        <p>Application status: Operational</p>
-        <a href="/health">Check application health</a>
-    </main>
+  <h1>TaskApp</h1>
+  <form method="get" action="/">
+    <input name="q" value="{{ q }}" placeholder="Rechercher">
+    <button>Chercher</button>
+  </form>
+  <form id="new-task">
+    <input id="title" maxlength="120" placeholder="Nouvelle tâche" required>
+    <button>Ajouter</button>
+  </form>
+  <ul>{% for t in tasks %}<li>{{ t.title }}</li>{% endfor %}</ul>
+  <script src="/static/app.js"></script>
 </body>
 </html>
