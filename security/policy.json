@@ -1,0 +1,8 @@
+{
+  "mode": "audit",
+  "block": ["CRITICAL", "HIGH"],
+  "always_block_tools": ["gitleaks"],
+  "escalate_to_high": {
+    "bandit": ["B608", "B602", "B605", "B307", "B301", "B506"]
+  }
+}
