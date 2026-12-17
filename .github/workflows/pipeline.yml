@@ -138,4 +138,48 @@ jobs:
           cosign verify-attestation "$REF" --type cyclonedx --certificate-identity "$id" --certificate-oidc-issuer "$iss" > /dev/null
           echo "### Image publiée et signée : \`$REF\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # Phases suivantes (guide 15.3) : staging, promote, notify.
+  staging:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: [self-hosted, staging-vm]
+    timeout-minutes: 60
+    env:
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Déploiement sur k3s
+        run: |
+          sed -i "s|digest: sha256:.*|digest: $DIGEST|" k8s/staging/kustomization.yaml
+          kubectl apply -k k8s/staging
+          if ! kubectl -n staging rollout status deploy/taskapp --timeout=180s; then
+            kubectl -n staging rollout undo deploy/taskapp
+            exit 1
+          fi
+      - name: Smoke test
+        run: curl -sSf --retry 10 --retry-delay 3 --retry-all-errors "http://$(hostname -I | cut -d' ' -f1)/readyz"
+      - name: DAST (OWASP ZAP full scan)
+        run: |
+          mkdir -p reports
+          podman run --rm --network host --userns=keep-id:uid=1000,gid=1000 -v "$PWD/reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c zap-full-scan.py -I -m 2 -T 30 \
+            -t "http://$(hostname -I | cut -d' ' -f1)/" -J zap.json -x zap.xml -r zap.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: report-dast, path: reports/, retention-days: 30}
+
+  # Phase suivante (guide 15.3) : promote (gate DAST + PR GitOps vers la prod).
+
+  notify:
+    needs: [gate, publish, staging]
+    if: ${{ failure() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          [ -n "$TOKEN" ] || exit 0
+          curl -sSf -o /dev/null "https://api.telegram.org/bot$TOKEN/sendMessage" -d chat_id="$CHAT" \
+            --data-urlencode text="Pipeline bloqué : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
