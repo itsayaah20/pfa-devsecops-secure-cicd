@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "tool": "trivy-config",
+    "id": "AZU-0047",
+    "path": "infra/terraform/main.tf",
+    "reason": "Site web public : 80/443 ouverts à Internet. SSH reste limité à admin_cidr (validation Terraform).",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
+  }
+]

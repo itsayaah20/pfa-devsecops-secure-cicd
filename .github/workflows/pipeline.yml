@@ -168,10 +168,37 @@ jobs:
         if: always()
         with: {name: report-dast, path: reports/, retention-days: 30}
 
-  # Phase suivante (guide 15.3) : promote (gate DAST + PR GitOps vers la prod).
+  promote:
+    needs: [publish, staging]
+    if: ${{ !cancelled() && needs.staging.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: report-dast, path: reports}
+      - name: Quality gate DAST
+        run: python3 scripts/gate.py reports zap
+      - name: PR de promotion vers la production
+        run: |
+          rm -rf gitops/prod/base && cp -r k8s/base gitops/prod/base
+          sed -i "s|digest: sha256:.*|digest: $DIGEST|" gitops/prod/kustomization.yaml
+          branch="promote/${GITHUB_SHA::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch" && git add gitops/prod && git commit -m "promote: taskapp $DIGEST"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Promotion prod ${GITHUB_SHA::7}" \
+            --body "Image signée, gates SAST/SCA/IaC/image/DAST OK. Run : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   notify:
-    needs: [gate, publish, staging]
+    needs: [gate, publish, staging, promote]
     if: ${{ failure() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

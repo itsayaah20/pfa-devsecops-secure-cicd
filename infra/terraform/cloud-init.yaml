@@ -1,0 +1,70 @@
+#cloud-config
+package_update: true
+packages: [curl, jq, unattended-upgrades]
+write_files:
+  # k3s applique automatiquement tout fichier présent dans ce dossier
+  - path: /var/lib/rancher/k3s/server/manifests/platform.yaml
+    permissions: "0600"
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChart
+      metadata: {name: kyverno, namespace: kube-system}
+      spec:
+        repo: https://kyverno.github.io/kyverno/
+        chart: kyverno
+        version: 3.10.0   # Kyverno v1.20.0 (le 3.9.2 du guide installe la v1.19.2)
+        targetNamespace: kyverno
+        createNamespace: true
+        valuesContent: |-
+          admissionController: {replicas: 1}
+          backgroundController: {enabled: false}
+          cleanupController: {enabled: false}
+          reportsController: {enabled: false}
+      ---
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChart
+      metadata: {name: argocd, namespace: kube-system}
+      spec:
+        repo: https://argoproj.github.io/argo-helm
+        chart: argo-cd
+        version: 10.20.12
+        targetNamespace: argocd
+        createNamespace: true
+        valuesContent: |-
+          dex: {enabled: false}
+          notifications: {enabled: false}
+          applicationSet: {replicas: 0}
+      ---
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata: {name: traefik, namespace: kube-system}
+      spec:
+        valuesContent: |-
+          persistence: {enabled: true}
+          additionalArguments:
+            - --certificatesresolvers.le.acme.email=${acme_email}
+            - --certificatesresolvers.le.acme.storage=/data/acme.json
+            - --certificatesresolvers.le.acme.tlschallenge=true
+            - --entrypoints.web.http.redirections.entrypoint.to=:443
+            - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      ---
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: prod
+        labels: {pod-security.kubernetes.io/enforce: restricted}
+  - path: /usr/local/bin/sync-secrets.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      # Lit le mot de passe dans Key Vault avec l'identité managée de la VM
+      set -euo pipefail; umask 077
+      token=$(curl -sSf -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net" | jq -r .access_token)
+      curl -sSf -H "Authorization: Bearer $token" "https://${key_vault}.vault.azure.net/secrets/db-password?api-version=7.4" | jq -j .value > /run/db-password
+      k3s kubectl -n prod create secret generic taskapp-db --from-file=password=/run/db-password --dry-run=client -o yaml | k3s kubectl apply -f -
+      rm -f /run/db-password
+runcmd:
+  - fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.7+k3s1' sh -
+  - until k3s kubectl get ns prod; do sleep 5; done
+  - /usr/local/bin/sync-secrets.sh
