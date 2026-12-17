@@ -1,0 +1,58 @@
+# 1. Seuls notre registre et PostgreSQL officiel sont autorisés
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: allowed-registries
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: In, values: [staging, prod]}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: "Image hors liste : ghcr.io/itsayaah20/*@sha256 ou docker.io/library/postgres uniquement"
+      expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+          (c.image.startsWith('ghcr.io/itsayaah20/') && c.image.contains('@sha256:'))
+          || c.image.startsWith('docker.io/library/postgres:'))
+---
+# 2. Nos images doivent être signées par NOTRE workflow, sur la branche main
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: signed-by-pipeline
+spec:
+  failurePolicy: Fail
+  validationActions: [Deny]
+  webhookConfiguration: {timeoutSeconds: 30}
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: In, values: [staging, prod]}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: our-image
+      expression: object.spec.containers.exists(c, c.image.startsWith('ghcr.io/itsayaah20/'))
+  matchImageReferences:
+    - glob: ghcr.io/itsayaah20/*
+  attestors:
+    - name: pipeline
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/itsayaah20/pfa-devsecops-secure-cicd/.github/workflows/pipeline.yml@refs/heads/main
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - message: "Image non signée par le pipeline de la branche main"
+      expression: images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(e, e > 0)
