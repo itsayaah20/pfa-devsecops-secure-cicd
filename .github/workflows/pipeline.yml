@@ -86,8 +86,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: image, path: "image.tar.gz\nsbom.cdx.json", retention-days: 1}
 
-  # Phases suivantes (guide 15.3) : publish, staging, promote, notify.
-
   gate:   # <- check obligatoire dans la protection de branche
     needs: [test, code-scan, image-scan]
     if: always()
@@ -101,3 +99,43 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {pattern: report-*, path: reports, merge-multiple: true}
       - run: python3 scripts/gate.py reports gitleaks,bandit,semgrep,trivy-fs,trivy-config,checkov,trivy-image
+
+  publish:
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # identité OIDC utilisée par Cosign (aucune clé à stocker)
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}"}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - id: push
+        name: Push, signature, attestation SBOM
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/taskapp"
+          docker load -i image.tar.gz
+          docker tag taskapp:ci "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+          ref=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image:$GITHUB_SHA" | grep "^$image@")
+          cosign sign --yes "$ref"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$ref"
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Vérification de la signature et de l'attestation (preuve SEC-9)
+        env: {REF: "${{ steps.push.outputs.ref }}"}
+        run: |
+          id="https://github.com/$GITHUB_REPOSITORY/.github/workflows/pipeline.yml@$GITHUB_REF"
+          iss=https://token.actions.githubusercontent.com
+          cosign verify "$REF" --certificate-identity "$id" --certificate-oidc-issuer "$iss" > /dev/null
+          cosign verify-attestation "$REF" --type cyclonedx --certificate-identity "$id" --certificate-oidc-issuer "$iss" > /dev/null
+          echo "### Image publiée et signée : \`$REF\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Phases suivantes (guide 15.3) : staging, promote, notify.
