@@ -1,17 +1,87 @@
 ﻿<!doctype html>
 <html lang="fr">
-<head><meta charset="utf-8"><title>TaskApp</title></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TaskApp</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
 <body>
-  <h1>TaskApp</h1>
-  <form method="get" action="/">
-    <input name="q" value="{{ q }}" placeholder="Rechercher">
-    <button>Chercher</button>
-  </form>
-  <form id="new-task">
-    <input id="title" maxlength="120" placeholder="Nouvelle tâche" required>
-    <button>Ajouter</button>
-  </form>
-  <ul>{% for t in tasks %}<li>{{ t.title }}</li>{% endfor %}</ul>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="brand" href="/" aria-label="TaskApp, accueil">
+        <svg class="brand__logo" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z"/>
+          <path class="brand__check" d="m8.5 12 2.5 2.5 4.5-5"/>
+        </svg>
+        <span>TaskApp</span>
+      </a>
+      <span class="pill" title="Application de démonstration de la chaîne DevSecOps">DevSecOps · démo</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Mes tâches</h1>
+      <p class="hero__sub">Application de démonstration du PFA : chaque modification passe par une chaîne CI/CD sécurisée.</p>
+    </section>
+
+    <section class="card" aria-labelledby="add-title">
+      <h2 id="add-title" class="card__title">Nouvelle tâche</h2>
+      <form id="new-task" class="row" novalidate>
+        <label class="sr-only" for="title">Titre de la tâche</label>
+        <input id="title" class="field" maxlength="120" placeholder="Ex. : préparer la soutenance" autocomplete="off" required>
+        <button class="btn btn--primary" id="add-btn" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Ajouter</span>
+        </button>
+      </form>
+      <p id="form-msg" class="form-msg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="list-title">
+      <div class="card__head">
+        <h2 id="list-title" class="card__title">
+          {% if q %}Résultats pour « {{ q }} »{% else %}Toutes les tâches{% endif %}
+        </h2>
+        <span class="counter">{{ tasks|length }} tâche{% if tasks|length != 1 %}s{% endif %}</span>
+      </div>
+
+      <form method="get" action="/" class="row search" role="search">
+        <label class="sr-only" for="q">Rechercher une tâche</label>
+        <svg class="search__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" name="q" class="field field--search" value="{{ q }}" placeholder="Rechercher par titre">
+        <button class="btn" type="submit">Chercher</button>
+        {% if q %}<a class="btn btn--ghost" href="/">Effacer</a>{% endif %}
+      </form>
+
+      {% if tasks %}
+      <ul class="tasks">
+        {% for t in tasks %}
+        <li class="task">
+          <span class="task__dot" aria-hidden="true"></span>
+          <span class="task__title">{{ t.title }}</span>
+          <span class="task__id">#{{ t.id }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <p>{% if q %}Aucune tâche ne correspond à cette recherche.{% else %}Aucune tâche pour l'instant : ajoutez la première ci-dessus.{% endif %}</p>
+      </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>TaskApp · FastAPI + PostgreSQL</span>
+    <span class="footer__badges">
+      <span class="badge">CSP</span><span class="badge">Non root</span><span class="badge">Requêtes paramétrées</span>
+    </span>
+  </footer>
+
   <script src="/static/app.js"></script>
 </body>
 </html>
