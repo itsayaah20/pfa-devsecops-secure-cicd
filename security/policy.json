@@ -1,5 +1,5 @@
 {
-  "mode": "audit",
+  "mode": "enforce",
   "block": ["CRITICAL", "HIGH"],
   "always_block_tools": ["gitleaks"],
   "escalate_to_high": {
