@@ -10,7 +10,7 @@ automatiques, et une seule décision (`gate`) autorise ou bloque la livraison.
 |---|---|
 | [Cahier des charges et état de l'art](docs/cahier-des-charges.md) | Besoins, architecture, choix techniques, référentiels |
 | [Politique de sécurité du pipeline](docs/politique-securite.md) | Seuils, exceptions, faux positifs, délais de correction |
-| [`PFA_Sujet21_Guide_DevSecOps.md`](PFA_Sujet21_Guide_DevSecOps.md) | Guide de réalisation détaillé (installation, annexes) |
+| Guide de réalisation (document de travail, hors dépôt) | Installation pas à pas, annexes ; les étapes citées ci-dessous y renvoient |
 
 ## Architecture
 
@@ -163,7 +163,7 @@ docs/             cahier des charges, politique de sécurité
 
 ## Mise en place des environnements
 
-Le détail pas à pas est dans le [guide](PFA_Sujet21_Guide_DevSecOps.md), section 5.
+Le détail pas à pas est dans le guide de réalisation (section 5, document de travail hors dépôt) ; les scripts ci-dessous sont autosuffisants.
 
 | Environnement | Commande principale | Guide |
 |---|---|---|
