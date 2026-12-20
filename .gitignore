@@ -239,3 +239,6 @@ reports/
 *.tfstate*
 *.tfplan
 *.pem
+
+# Manifestes générés pour Checkov
+rendu/
