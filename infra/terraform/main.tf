@@ -119,6 +119,9 @@ resource "azurerm_linux_virtual_machine" "prod" {
   secure_boot_enabled   = true
   vtpm_enabled          = true
 
+  # Aucune extension : elles s'exécutent en root sur la VM
+  allow_extension_operations = false
+
   custom_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {
     key_vault  = var.key_vault_name
     acme_email = var.acme_email

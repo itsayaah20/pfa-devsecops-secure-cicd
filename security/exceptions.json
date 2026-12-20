@@ -6,5 +6,45 @@
     "reason": "Site web public : 80/443 ouverts à Internet. SSH reste limité à admin_cidr (validation Terraform).",
     "approved_by": "itsayaah20",
     "expires": "2027-06-30"
+  },
+  {
+    "tool": "checkov",
+    "id": "CKV_AZURE_160",
+    "path": "infra/terraform/main.tf",
+    "reason": "Même cas que AZU-0047 : le port 80 sert seulement à rediriger vers HTTPS.",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
+  },
+  {
+    "tool": "checkov",
+    "id": "CKV_AZURE_119",
+    "path": "infra/terraform/main.tf",
+    "reason": "VM unique qui héberge le site public : elle a besoin d'une IP publique. Le NSG ouvre 80/443, et SSH pour admin_cidr seulement.",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
+  },
+  {
+    "tool": "checkov",
+    "id": "CKV_GHA_7",
+    "path": ".github/workflows/infra.yml",
+    "reason": "Entrée limitée à une liste fermée (plan, apply, destroy), lancement manuel depuis main ; elle n'est jamais insérée dans une commande.",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
+  },
+  {
+    "tool": "checkov",
+    "id": "CKV_K8S_35",
+    "path": "taskapp",
+    "reason": "Mot de passe lu par variable d'environnement depuis un Secret Kubernetes. Passage en fichier monté prévu en amélioration.",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
+  },
+  {
+    "tool": "checkov",
+    "id": "CKV_K8S_40",
+    "path": ".taskapp-db",
+    "reason": "UID 70 imposé par l'image officielle postgres:17-alpine ; le conteneur reste non root et sans capacité.",
+    "approved_by": "itsayaah20",
+    "expires": "2027-06-30"
   }
 ]
