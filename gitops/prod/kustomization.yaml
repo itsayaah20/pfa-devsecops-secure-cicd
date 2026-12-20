@@ -5,7 +5,7 @@ resources: [base]
 images:
   - name: taskapp
     newName: ghcr.io/itsayaah20/taskapp
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    digest: sha256:e4e0f071214c4c2fbb0af612aa84e07ffd0786519abe1b97237d9562d67e90f5
 patches:
   - target: {kind: Ingress, name: taskapp}
     patch: |-
