@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, insert, select, text
+from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, insert, select
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 engine = create_engine(os.getenv("DATABASE_URL", "sqlite:///./dev.db"), pool_pre_ping=True)
@@ -40,7 +40,7 @@ async def security_headers(request: Request, call_next):
 
 
 def find_tasks(q: str = "") -> list[dict]:
-    query = text(f"SELECT id, title FROM tasks WHERE title LIKE '%{q}%'")  # DEMO : injection SQL
+    query = select(tasks).where(tasks.c.title.contains(q, autoescape=True)).limit(100)
     with engine.connect() as conn:
         return [dict(row) for row in conn.execute(query).mappings()]
 
