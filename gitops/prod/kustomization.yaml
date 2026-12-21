@@ -6,15 +6,12 @@ images:
   - name: taskapp
     newName: ghcr.io/itsayaah20/taskapp
     digest: sha256:4ddc57c736814482fd5c618e70c824a63fb7c3034a3329921dde2da3a49ac4c8
+# Écart volontaire avec le guide : la production tourne dans le namespace prod du k3s de la VM locale
+# (Azure non déployé, faute de temps et de crédit). Pas de nom de domaine public ni de TLS Let's Encrypt :
+# l'application est servie en HTTP sur l'IP privée de la VM, via le nom nip.io ci-dessous.
 patches:
   - target: {kind: Ingress, name: taskapp}
     patch: |-
       - op: add
-        path: /metadata/annotations
-        value:
-          traefik.ingress.kubernetes.io/router.entrypoints: websecure
-          traefik.ingress.kubernetes.io/router.tls: "true"
-          traefik.ingress.kubernetes.io/router.tls.certresolver: le
-      - op: add
         path: /spec/rules/0/host
-        value: PROD_FQDN
+        value: prod.192.168.237.128.nip.io
