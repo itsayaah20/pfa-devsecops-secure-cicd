@@ -6,7 +6,7 @@
 |---|---|
 | Filière | PFA – CIR, 5e année, année universitaire 2026-2027 |
 | Auteur | Aya Belkhaouad |
-| Encadrant | *à compléter* |
+| Encadrant | Dr. Hatim Jaadouni |
 | Dépôt | `itsayaah20/pfa-devsecops-secure-cicd` (GitHub, privé) |
 | Version | 1.0 — décembre 2026 |
 
