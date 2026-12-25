@@ -23,8 +23,14 @@
 
   <main class="wrap">
     <section class="hero">
-      <h1>Mes tâches</h1>
-      <p class="hero__sub">Application de démonstration du PFA : chaque modification passe par une chaîne CI/CD sécurisée.</p>
+      <div class="hero__text">
+        <h1>Mes tâches</h1>
+        <p class="hero__sub">Application de démonstration du PFA : chaque modification passe par une chaîne CI/CD sécurisée.</p>
+      </div>
+      <p class="stat">
+        <span class="stat__num">{{ tasks|length }}</span>
+        <span class="stat__label">{% if q %}résultat{% else %}tâche{% endif %}{% if tasks|length != 1 %}s{% endif %}</span>
+      </p>
     </section>
 
     <section class="card" aria-labelledby="add-title">
@@ -45,7 +51,12 @@
         <h2 id="list-title" class="card__title">
           {% if q %}Résultats pour « {{ q }} »{% else %}Toutes les tâches{% endif %}
         </h2>
-        <span class="counter">{{ tasks|length }} tâche{% if tasks|length != 1 %}s{% endif %}</span>
+        {% if tasks %}
+        <a class="btn btn--export" href="/tasks.csv{% if q %}?q={{ q|urlencode }}{% endif %}" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+          <span>Exporter CSV</span>
+        </a>
+        {% endif %}
       </div>
 
       <form method="get" action="/" class="row search" role="search">
@@ -60,7 +71,6 @@
       <ul class="tasks">
         {% for t in tasks %}
         <li class="task">
-          <span class="task__dot" aria-hidden="true"></span>
           <span class="task__title">{{ t.title }}</span>
           <span class="task__id">#{{ t.id }}</span>
         </li>
