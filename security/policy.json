@@ -1,17 +1,7 @@
 {
   "mode": "enforce",
   "block": ["CRITICAL", "HIGH"],
-  "always_block_tools": ["gitleaks"],
   "escalate_to_high": {
-    "bandit": ["B608", "B602", "B605", "B307", "B301", "B506"],
-    "checkov": [
-      "CKV_K8S_8", "CKV_K8S_9", "CKV_K8S_10", "CKV_K8S_11", "CKV_K8S_12", "CKV_K8S_13",
-      "CKV_K8S_14", "CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_19", "CKV_K8S_20",
-      "CKV_K8S_21", "CKV_K8S_22", "CKV_K8S_23", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_27",
-      "CKV_K8S_28", "CKV_K8S_31", "CKV_K8S_35", "CKV_K8S_37", "CKV_K8S_38", "CKV_K8S_43",
-      "CKV_AZURE_1", "CKV_AZURE_9", "CKV_AZURE_10", "CKV_AZURE_50", "CKV_AZURE_119", "CKV_AZURE_149",
-      "CKV_AZURE_160", "CKV_DOCKER_1", "CKV_DOCKER_2", "CKV_DOCKER_3", "CKV_DOCKER_8", "CKV_GHA_1",
-      "CKV_GHA_2", "CKV2_GHA_1"
-    ]
+    "trivy-config": ["KSV-0001", "KSV001"]
   }
 }

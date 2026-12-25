@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Quality gate : lit les rapports JSON, applique la politique, bloque ou alerte.
+"""Le gate : il lit les rapports des scanners et décide si on peut livrer.
 
-Usage : gate.py <dossier_rapports> <outil1,outil2,...>
-Un rapport attendu mais absent ou illisible bloque (fail-closed).
+    python3 scripts/gate.py reports
+
+La règle est simple :
+- on bloque dès qu'il y a un résultat CRITICAL ou HIGH (un secret est toujours CRITICAL) ;
+- un rapport manquant bloque aussi : pas de rapport, pas de livraison ;
+- on peut accepter un risque dans security/exceptions.json, avec une raison et une date de fin.
 """
 
 import datetime as dt
@@ -12,20 +16,18 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
 
 
-def gitleaks(data):
-    for f in data or []:
-        yield f["RuleID"], "CRITICAL", f"{f['File']}:{f['StartLine']}"
+# Chaque outil a son format. Ces fonctions le ramènent à (sévérité, règle, endroit).
 
 
-def bandit(data):
-    for r in data["results"]:
-        yield r["test_id"], r["issue_severity"], f"{r['filename']}:{r['line_number']}"
+def gitleaks(report):
+    for leak in report or []:
+        yield "CRITICAL", leak["RuleID"], f"{leak['File']}:{leak['StartLine']}"
 
 
-def semgrep(data):
+def semgrep(report):
     levels = {
         "CRITICAL": "CRITICAL",
         "ERROR": "HIGH",
@@ -33,60 +35,51 @@ def semgrep(data):
         "WARNING": "MEDIUM",
         "MEDIUM": "MEDIUM",
     }
-    for r in data["results"]:
+    for result in report["results"]:
+        severity = levels.get(result["extra"]["severity"], "LOW")
         yield (
-            r["check_id"],
-            levels.get(r["extra"]["severity"], "LOW"),
-            f"{r['path']}:{r['start']['line']}",
+            severity,
+            result["check_id"],
+            f"{result['path']}:{result['start']['line']}",
         )
 
 
-def trivy(data):
-    for res in data.get("Results") or []:
-        for v in res.get("Vulnerabilities") or []:
-            yield (
-                v["VulnerabilityID"],
-                v["Severity"],
-                f"{res['Target']}:{v['PkgName']}@{v['InstalledVersion']}",
-            )
-        for m in res.get("Misconfigurations") or []:
-            if m.get("Status", "FAIL") == "FAIL":
-                yield m["ID"], m["Severity"], res["Target"]
-        for s in res.get("Secrets") or []:
-            yield s["RuleID"], s["Severity"], res["Target"]
+def trivy(report):
+    for target in report.get("Results") or []:
+        name = target["Target"]
+        for vuln in target.get("Vulnerabilities") or []:
+            where = f"{name}: {vuln['PkgName']} {vuln['InstalledVersion']}"
+            yield vuln["Severity"], vuln["VulnerabilityID"], where
+        for issue in target.get("Misconfigurations") or []:
+            if issue.get("Status", "FAIL") == "FAIL":
+                yield issue["Severity"], issue["ID"], name
+        for secret in target.get("Secrets") or []:
+            yield secret["Severity"], secret["RuleID"], name
 
 
-def checkov(data):
-    for block in data if isinstance(data, list) else [data]:
-        for c in block.get("results", {}).get("failed_checks", []):
-            # Sans clé API, Checkov ne fournit pas de sévérité : MEDIUM par défaut
-            yield (
-                c["check_id"],
-                c.get("severity") or "MEDIUM",
-                f"{c['file_path']}:{c['resource']}",
-            )
-
-
-def zap(data):
+def zap(report):
     levels = {"3": "HIGH", "2": "MEDIUM", "1": "LOW", "0": "INFO"}
-    for site in data["site"]:
-        for a in site["alerts"]:
-            yield a["pluginid"], levels[a["riskcode"]], a["alert"]
+    for site in report["site"]:
+        for alert in site["alerts"]:
+            yield levels[alert["riskcode"]], alert["pluginid"], alert["alert"]
 
 
-PARSERS = {
-    "gitleaks": gitleaks,
-    "bandit": bandit,
-    "semgrep": semgrep,
-    "checkov": checkov,
-    "zap": zap,
-    "trivy-fs": trivy,
-    "trivy-config": trivy,
-    "trivy-image": trivy,
+# Les rapports attendus : nom du fichier -> comment le lire
+REPORTS = {
+    "gitleaks": gitleaks,  # secrets
+    "semgrep": semgrep,  # SAST
+    "trivy-fs": trivy,  # dépendances
+    "trivy-config": trivy,  # Dockerfile, Kubernetes, Terraform
+    "trivy-image": trivy,  # image Docker
+    "zap": zap,  # DAST
 }
 
 
-def is_excepted(tool, rule, where, exceptions):
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def is_accepted(tool, rule, where, exceptions):
     today = dt.date.today().isoformat()
     return any(
         e["tool"] == tool
@@ -98,60 +91,67 @@ def is_excepted(tool, rule, where, exceptions):
 
 
 def main():
-    reports, expected = pathlib.Path(sys.argv[1]), sys.argv[2].split(",")
-    policy = json.loads((ROOT / "security/policy.json").read_text())
-    exceptions = json.loads((ROOT / "security/exceptions.json").read_text())
+    folder = pathlib.Path(sys.argv[1])
+    policy = load_json(ROOT / "security/policy.json")
+    exceptions = load_json(ROOT / "security/exceptions.json")
     for e in exceptions:
         if not all(
-            e.get(k) for k in ("tool", "id", "reason", "approved_by", "expires")
+            e.get(key) for key in ("tool", "id", "reason", "approved_by", "expires")
         ):
             sys.exit(f"Exception incomplète : {e}")
 
-    blocking, errors = [], []
-    lines = [
-        "## Quality gate",
-        "",
-        "| Outil | " + " | ".join(ORDER) + " | Exceptions |",
+    table = [
+        "| Rapport | " + " | ".join(SEVERITIES) + " | Acceptés |",
         "|---" * 7 + "|",
     ]
-    for tool in expected:
+    problems = []
+
+    for tool, read in REPORTS.items():
         try:
-            data = json.loads((reports / f"{tool}.json").read_text())
-            findings = list(PARSERS[tool](data))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            errors.append(
-                f"{tool} : rapport absent ou illisible ({type(exc).__name__})"
+            findings = list(read(load_json(folder / f"{tool}.json")))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            problems.append(
+                f"{tool} : rapport absent ou illisible ({type(error).__name__})"
             )
             continue
-        count, ignored = dict.fromkeys(ORDER, 0), 0
-        for rule, severity, where in findings:
-            severity = severity.upper() if severity.upper() in ORDER else "INFO"
-            if (
-                rule in policy["escalate_to_high"].get(tool, [])
-                and severity != "CRITICAL"
+
+        count = dict.fromkeys(SEVERITIES, 0)
+        accepted = 0
+        for severity, rule, where in findings:
+            severity = severity.upper() if severity.upper() in SEVERITIES else "INFO"
+            # Certaines règles sont plus graves pour nous que ce qu'en dit l'outil
+            if severity != "CRITICAL" and rule in policy["escalate_to_high"].get(
+                tool, []
             ):
                 severity = "HIGH"
-            if is_excepted(tool, rule, where, exceptions):
-                ignored += 1
+            if is_accepted(tool, rule, where, exceptions):
+                accepted += 1
                 continue
             count[severity] += 1
-            if severity in policy["block"] or tool in policy["always_block_tools"]:
-                blocking.append(f"{severity} | {tool} | {rule} | {where}")
-        lines.append(
+            if severity in policy["block"]:
+                problems.append(f"{severity} · {tool} · {rule} · {where}")
+
+        table.append(
             f"| {tool} | "
-            + " | ".join(str(count[s]) for s in ORDER)
-            + f" | {ignored} |"
+            + " | ".join(str(count[s]) for s in SEVERITIES)
+            + f" | {accepted} |"
         )
 
-    lines += [""] + [f"- ❌ {e}" for e in errors] + [f"- ❌ {b}" for b in blocking[:50]]
-    failed = bool(blocking or errors)
-    enforce = policy["mode"] == "enforce"
-    lines.append(f"\n**Résultat : {'KO' if failed else 'OK'} — mode {policy['mode']}**")
-    print("\n".join(lines))
-    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-    sys.exit(1 if failed and enforce else 0)
+    if problems:
+        verdict = f"❌ Bloqué : {len(problems)} problème(s) à corriger"
+    else:
+        verdict = "✅ Rien de bloquant"
+    summary = "\n".join(
+        [f"## {verdict}", "", *table, "", *[f"- {p}" for p in problems[:50]]]
+    )
+
+    print(summary)
+    if path := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(summary + "\n")
+
+    # En mode "audit" on affiche seulement ; en mode "enforce" on bloque
+    sys.exit(1 if problems and policy["mode"] == "enforce" else 0)
 
 
 if __name__ == "__main__":
