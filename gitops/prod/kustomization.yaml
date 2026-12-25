@@ -5,7 +5,7 @@ resources: [base]
 images:
   - name: taskapp
     newName: ghcr.io/itsayaah20/taskapp
-    digest: sha256:4ddc57c736814482fd5c618e70c824a63fb7c3034a3329921dde2da3a49ac4c8
+    digest: sha256:864298f50387d46716db77153e097d96ddf5c4a8a966d9dee82c70b70676dfad
 # Écart volontaire avec le guide : la production tourne dans le namespace prod du k3s de la VM locale
 # (Azure non déployé, faute de temps et de crédit). Pas de nom de domaine public ni de TLS Let's Encrypt :
 # l'application est servie en HTTP sur l'IP privée de la VM, via le nom nip.io ci-dessous.
