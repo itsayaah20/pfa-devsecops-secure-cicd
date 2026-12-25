@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Version | 1.0 — décembre 2026 |
-| Statut | Mode **audit** (phases 2 à 4) ; passage en **enforce** prévu en phase 5 |
+| Version | 1.1 — 25 décembre 2026 |
+| Statut | Mode **enforce** (phase 5) |
 | Propriétaire | Aya Belkhaouad (`@itsayaah20`) |
 | Fichiers appliquant cette politique | [`security/policy.json`](../security/policy.json), [`security/exceptions.json`](../security/exceptions.json), [`scripts/gate.py`](../scripts/gate.py) |
 | Validation | Délais de correction à valider avec l'encadrant |
@@ -19,7 +19,8 @@ workflows GitHub Actions.
 
 La politique est du **code** : les seuils sont dans `security/policy.json`, les exceptions dans
 `security/exceptions.json`, et c'est `scripts/gate.py` qui les applique. Toute modification de ces fichiers passe
-par une pull request relue (CODEOWNERS sur `/security/`) et reste tracée dans l'historique Git.
+par une pull request (CODEOWNERS sur `/security/`) et reste tracée dans l'historique Git. Tant que `main` n'est pas
+protégée, GitHub n'impose ni la pull request ni la revue.
 
 ## 2. Principes
 
@@ -42,8 +43,8 @@ par une pull request relue (CODEOWNERS sur `/security/`) et reste tracée dans l
 | **MEDIUM** | En-tête de sécurité manquant, règle IaC non respectée | Alerte, suivi | 30 jours |
 | **LOW / INFO** | Bonne pratique non suivie | Suivi | Au fil de l'eau |
 
-\* Délais proposés, à valider avec l'encadrant. Ils servent au calcul du MTTR (temps moyen de correction) dans
-DefectDojo.
+\* Délais proposés, à valider avec l'encadrant. Ils serviront au calcul du MTTR (temps moyen de correction) dans
+DefectDojo, qui n'est pas installé à ce jour.
 
 Le délai court à partir de la **première détection** de la vulnérabilité, que ce soit dans une PR, sur `main` ou
 dans une analyse planifiée.
@@ -88,7 +89,7 @@ Chaque outil a sa propre échelle. `gate.py` les ramène à l'échelle commune C
 | Trivy `fs` | Dépendances Python (SCA) | Sévérité CVSS fournie par Trivy |
 | Trivy `config` | Dockerfile, Kubernetes, Terraform | Sévérité de la règle |
 | Trivy `image` | Paquets de l'image et secrets embarqués | Sévérité CVSS fournie par Trivy |
-| Checkov | IaC (second avis) | MEDIUM par défaut : sans clé API, Checkov ne fournit pas de sévérité. **Indicatif.** |
+| Checkov | IaC (second avis) | MEDIUM par défaut (sans clé API, pas de sévérité), avec **escalade** (voir ci-dessous) |
 | OWASP ZAP | Application déployée (DAST) | Risque 3 → HIGH, 2 → MEDIUM, 1 → LOW, 0 → INFO |
 
 ### Escalade Bandit
@@ -104,11 +105,25 @@ Bandit classe certaines failles graves en MEDIUM. La politique les remonte en **
 | `B301` | `pickle` | Désérialisation non sûre, exécution de code |
 | `B506` | `yaml.load` sans chargeur sûr | Désérialisation non sûre |
 
+### Escalade Checkov
+
+Sans sévérité fournie par l'outil, aucun résultat Checkov ne pourrait bloquer. La politique remonte donc 38 règles en
+**HIGH** ; la liste exacte est dans `security/policy.json`.
+
+| Famille | Nombre | Objet |
+|---|---|---|
+| `CKV_K8S_*` | 24 | Durcissement des pods : privilèges, root, capacités, limites, sondes, secrets |
+| `CKV_AZURE_*` | 7 | Exposition réseau et configuration de la VM Azure |
+| `CKV_DOCKER_*` | 4 | Dockerfile : utilisateur, ports, `HEALTHCHECK` |
+| `CKV_GHA_*`, `CKV2_GHA_1` | 3 | Workflows GitHub Actions : commandes non sûres, droits trop larges |
+
+Les autres règles Checkov restent en MEDIUM : elles sont affichées sans bloquer.
+
 ### Vulnérabilités sans correctif
 
 Les scans de dépendances et d'image utilisent `ignore-unfixed` : une vulnérabilité pour laquelle **aucune version
-corrigée n'existe** ne bloque pas, car le développeur ne peut rien y faire. Elle est suivie à part (DefectDojo) et
-réévaluée à chaque analyse : dès qu'un correctif paraît, elle redevient bloquante.
+corrigée n'existe** ne bloque pas, car le développeur ne peut rien y faire. Elle n'apparaît pas dans les rapports du gate (son
+suivi est prévu dans DefectDojo, non installé) et redevient bloquante dès qu'un correctif paraît.
 
 ## 6. Exceptions et faux positifs
 
@@ -172,22 +187,32 @@ du rapport avant / après.
 
 | Outil | Règle | Emplacement | Raison | Expiration |
 |---|---|---|---|---|
-| trivy-config | AZU-0047 | `infra/terraform/main.tf` | Site public : 80/443 ouverts à Internet, voulu. SSH limité à une seule IP par validation Terraform. | 2027-06-30 |
+| trivy-config | AZU-0047 | `infra/terraform/main.tf` | Site public : 80/443 ouverts à Internet, voulu. SSH limité à `admin_cidr`. | 2027-06-30 |
+| checkov | CKV_AZURE_160 | `infra/terraform/main.tf` | Même cas : le port 80 ne sert qu'à rediriger vers HTTPS. | 2027-06-30 |
+| checkov | CKV_AZURE_119 | `infra/terraform/main.tf` | VM unique hébergeant le site public : IP publique nécessaire. | 2027-06-30 |
+| checkov | CKV_GHA_7 | `.github/workflows/infra.yml` | Entrée à liste fermée (`plan`, `apply`, `destroy`), jamais insérée dans une commande. | 2027-06-30 |
+| checkov | CKV_K8S_35 | `taskapp` | Mot de passe lu par variable d'environnement depuis un Secret ; montage en fichier prévu. | 2027-06-30 |
+| checkov | CKV_K8S_40 | `.taskapp-db` | UID 70 imposé par l'image officielle PostgreSQL ; conteneur non root, sans capacité. | 2027-06-30 |
+
+Ces six exceptions ont été approuvées par la seule autrice du projet : le second avis prévu en 6.3 reste à obtenir.
 
 ## 7. Secrets
 
 - **Aucun secret** dans le dépôt, même pour un test : un secret poussé reste dans l'historique Git.
 - Détection à deux niveaux : hook pre-commit (Gitleaks, `detect-private-key`) sur le poste, puis Gitleaks sur
   **tout l'historique** en CI.
-- Le pipeline n'utilise **aucun secret cloud statique** : Cosign et Azure s'authentifient par **OIDC**, la base de
-  production lit son mot de passe dans **Azure Key Vault** via l'identité managée de la VM.
+- Le pipeline n'utilise **aucun secret cloud statique** : Cosign, et Azure dans le workflow `infra`, s'authentifient
+  par **OIDC**.
+- Le mot de passe de la base est un **Secret Kubernetes** créé sur la VM, un par namespace. Sur Azure (non déployé),
+  il serait lu dans **Key Vault** par l'identité managée de la VM.
 
 **En cas de secret détecté :**
 
 1. **Révoquer** le secret immédiatement auprès du service concerné (c'est la seule mesure efficace).
 2. En créer un nouveau et le stocker au bon endroit (Key Vault, variable d'environnement locale ignorée par Git).
 3. Supprimer le secret du code ; si la branche n'est pas fusionnée, la supprimer.
-4. Consigner l'incident (date, secret concerné, durée d'exposition) dans DefectDojo.
+4. Consigner l'incident (date, secret concerné, durée d'exposition) dans une issue GitHub, ou dans DefectDojo une
+   fois installé.
 
 Les scénarios de démonstration n'utilisent que de **faux** secrets, sur une branche `demo/...` supprimée aussitôt
 après : Gitleaks analyse toutes les branches récupérées, et une branche de démonstration oubliée bloquerait les
@@ -197,14 +222,14 @@ autres PR.
 
 | Risque (OWASP Top 10 CI/CD) | Mesure appliquée |
 |---|---|
-| Contrôle de flux insuffisant (SEC-1) | PR obligatoire, check `gate` requis, promotion en production par PR approuvée |
+| Contrôle de flux insuffisant (SEC-1) | PR, gate en `enforce`, promotion par PR. **Check `gate` non imposé** : la protection de `main` demande GitHub Pro |
 | Exécution de pipeline empoisonné (SEC-4) | Dépôt privé ; le runner de staging ne s'exécute **jamais** sur une PR |
 | Contrôle d'accès du pipeline (SEC-5) | `permissions: contents: read` par défaut, écriture accordée job par job |
 | Hygiène des identifiants (SEC-6) | OIDC, Key Vault, Gitleaks |
 | Configuration système (SEC-7) | Runner sous un utilisateur dédié, non root, hors groupe `docker`, limité au namespace `staging` |
 | Services tiers (SEC-8) | Actions épinglées par **SHA de commit** ; binaires téléchargés vérifiés par somme de contrôle |
 | Intégrité des artefacts (SEC-9) | Image publiée = image scannée ; signature Cosign ; SBOM attesté ; déploiement par empreinte ; Kyverno |
-| Journalisation (SEC-10) | Rapports conservés 30 jours en artefacts, résumé du gate, DefectDojo, notification |
+| Journalisation (SEC-10) | Rapports conservés 30 jours en artefacts, résumé du gate. DefectDojo non installé, notification Telegram non configurée |
 
 L'épinglage par SHA répond directement à l'incident `trivy-action` de mars 2026 (`CVE-2026-33634`), où les tags de
 l'action avaient été redirigés vers un voleur de secrets.
@@ -223,7 +248,7 @@ l'action avaient été redirigés vers un voleur de secrets.
 | Phase | Mode | Ce qui bloque |
 |---|---|---|
 | Phases 2 à 4 | `audit` | Tests, couverture, lint, Hadolint, construction de l'image. Les résultats de sécurité sont affichés mais ne bloquent pas. |
-| Phase 5 | `enforce` | En plus : tout CRITICAL/HIGH non couvert par une exception, tout secret, tout rapport manquant |
+| Phase 5 (**appliquée**) | `enforce` | En plus : tout CRITICAL/HIGH non couvert par une exception, tout secret, tout rapport manquant |
 
 Le passage en `enforce` se fait par une PR qui change `"mode": "audit"` en `"mode": "enforce"` dans
 `security/policy.json`, après avoir vérifié que `main` passe le gate sans résultat bloquant.
