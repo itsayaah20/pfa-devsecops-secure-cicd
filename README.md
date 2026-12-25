@@ -84,4 +84,9 @@ k8s/, gitops/, policies/   le déploiement
 docs/                      cahier des charges, politique, rapports
 ```
 
-Les rapports et la checklist dans `docs/` décrivent l'ancienne version, avec plus d'outils.
+## Pour aller plus loin
+
+- [Rapport final](docs/rapport-final.md)
+- [Rapport avant / après](docs/rapport-tests.md)
+- [Checklist OWASP CI/CD](docs/checklist-owasp-cicd.md)
+- [Cahier des charges et état de l'art](docs/cahier-des-charges.md) (ce qui était prévu au départ)
