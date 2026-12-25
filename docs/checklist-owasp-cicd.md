@@ -8,6 +8,9 @@ contrôle, il indique où il est configuré dans le dépôt et quelle preuve cap
 
 Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, preuve à capturer · ⏳ action manuelle à faire
 
+État au **25 décembre 2026**. La production Azure n'est pas déployée : la production est configurée dans le namespace
+`prod` de la VM locale. Les contrôles propres à Azure sont écrits mais **non appliqués**.
+
 ## 1. Synthèse
 
 | Risque OWASP | Contrôle principal | État |
@@ -15,7 +18,7 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | CICD-SEC-1 Contrôle de flux insuffisant | Protection de `main`, check `gate` obligatoire, PR de promotion | ⏳ |
 | CICD-SEC-2 Gestion des identités et des accès | 2FA, identités managées Azure, rôles limités | ⏳ |
 | CICD-SEC-3 Abus de la chaîne de dépendances | Versions figées, Trivy, Dependabot | 🟡 |
-| CICD-SEC-4 Exécution de pipeline empoisonné | Dépôt privé, runner jamais utilisé sur PR | 🟡 |
+| CICD-SEC-4 Exécution de pipeline empoisonné | Dépôt privé, runner jamais utilisé sur PR | ✅ |
 | CICD-SEC-5 Contrôle d'accès du pipeline | `permissions` minimales, job par job | ✅ |
 | CICD-SEC-6 Hygiène des identifiants | OIDC, Key Vault, Gitleaks, aucun secret cloud | 🟡 |
 | CICD-SEC-7 Configuration système non sécurisée | Runner non root, hors groupe `docker`, limité à `staging` | ⏳ |
@@ -38,6 +41,10 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | Production modifiée uniquement par une **PR de promotion** relue | Job `promote` de [`pipeline.yml`](../.github/workflows/pipeline.yml) | PR « Promotion prod … » ouverte par `github-actions[bot]` |
 | Gate en mode **enforce** | [`security/policy.json`](../security/policy.json) | Résumé du gate : `Résultat : KO — mode enforce` sur une branche `demo/...` |
 
+**État :** non activable à ce jour. L'API des règles répond `403 Upgrade to GitHub Pro` : les quatre premières lignes
+sont préparées mais non appliquées, et une PR rouge peut être fusionnée. Le mode `enforce` et les PR de promotion
+sont en place.
+
 ### CICD-SEC-2 — Gestion des identités et des accès
 
 | Contrôle | Configuration | Preuve à capturer |
@@ -48,6 +55,9 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | La VM de production lit **un seul** secret (rôle *Key Vault Secrets User*) | `azure-bootstrap.sh` | Même commande pour `id-vm-prod` |
 | Argo CD lit le dépôt avec une clé de déploiement **en lecture seule** | Guide, étape 7.5 | *Settings → Deploy keys* (« Read-only ») |
 
+**État :** la clé de déploiement `argocd-prod-vm` est bien en lecture seule. La 2FA reste à capturer ; les identités
+Azure ne sont pas créées.
+
 ### CICD-SEC-3 — Abus de la chaîne de dépendances
 
 | Contrôle | Configuration | Preuve à capturer |
@@ -57,6 +67,9 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | Analyse des dépendances à chaque PR (Trivy `fs`) et de l'image (Trivy `image`) | Jobs `code-scan`, `image-scan` | Résumé du gate |
 | Mises à jour proposées chaque semaine (pip, Docker, actions, Terraform) | [`.github/dependabot.yml`](../.github/dependabot.yml) | Une PR Dependabot passée par le gate |
 | SBOM CycloneDX de chaque image, attesté | Job `publish` | `cosign verify-attestation --type cyclonedx …` |
+
+**État :** le blocage d'une dépendance vulnérable est démontré (run 50637683493). Dependabot est configuré mais
+**aucune PR n'a été reçue** à ce jour : vérifier *Settings → Code security*.
 
 ### CICD-SEC-4 — Exécution de pipeline empoisonné (PPE)
 
@@ -86,7 +99,7 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | Secrets détectés avant le commit | [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (Gitleaks, `detect-private-key`) | Commit refusé avec un **faux** jeton (branche `demo/...`) |
 | Secrets détectés dans tout l'historique en CI | Gitleaks dans `code-scan`, toujours bloquant | Résumé du gate |
 | Aucun secret cloud statique : Cosign et Azure passent par **OIDC** | `publish`, [`infra.yml`](../.github/workflows/infra.yml) | *Settings → Secrets and variables → Actions* : onglet *Secrets* vide ou presque, onglet *Variables* non sensibles |
-| Mot de passe de la base de production dans **Key Vault**, lu par l'identité managée | [`infra/terraform/cloud-init.yaml`](../infra/terraform/cloud-init.yaml) | `az keyvault secret list --vault-name <KV> -o table` |
+| Mot de passe de la base : Secret Kubernetes sur la VM ; **Key Vault** prévu pour Azure (non appliqué) | [`infra/terraform/cloud-init.yaml`](../infra/terraform/cloud-init.yaml) | `sudo kubectl -n prod get secret taskapp-db` (sans afficher sa valeur) |
 | Fichiers sensibles ignorés par Git (`.env`, `*.tfstate*`, `*.pem`) | [`.gitignore`](../.gitignore) | Extrait |
 
 ### CICD-SEC-7 — Configuration système non sécurisée
@@ -98,7 +111,7 @@ Légende de l'état : ✅ en place et vérifié · 🟡 en place dans le code, p
 | Binaire du runner vérifié par somme de contrôle SHA-256 | `setup-runner.sh` | Ligne `r.tgz: OK` à l'installation |
 | Pods durcis : non root, système de fichiers en lecture seule, `drop ALL`, seccomp, limites | [`k8s/base/`](../k8s/base/) | `kubectl -n staging get pod -o yaml` (extrait `securityContext`) |
 | Namespaces en Pod Security `restricted`, NetworkPolicy « tout interdit par défaut » | [`policies/namespaces.yaml`](../policies/namespaces.yaml), [`k8s/base/network.yaml`](../k8s/base/network.yaml) | `kubectl get ns staging --show-labels` |
-| SSH vers la production limité à une seule IP | Variable `admin_cidr` validée par Terraform | Règle `ssh-admin` du NSG dans le portail |
+| SSH vers la production Azure limité à une seule IP (**non appliqué**) | Variable `admin_cidr` validée par Terraform | Règle `ssh-admin` du NSG, après un éventuel déploiement |
 
 ### CICD-SEC-8 — Usage non maîtrisé de services tiers
 
@@ -152,7 +165,10 @@ gh ssh-key add ~/.ssh/id_ed25519.pub --type signing
 
 Vérification : `git log --show-signature -1`, puis badge **Verified** sur GitHub.
 
-### 3.2 Activer la protection de `main`
+Fait : les commits de l'autrice sont signés depuis le 20 décembre 2026. Les commits de promotion créés par le bot ne le
+sont pas.
+
+### 3.2 Activer la protection de `main` (à faire)
 
 Le dépôt étant privé, les règles de branche exigent **GitHub Pro** (inclus dans le GitHub Student Developer Pack).
 Depuis la racine du dépôt :
@@ -175,10 +191,10 @@ Choix effectués :
 **Fusionner en _squash_** depuis l'interface GitHub : GitHub signe alors le commit résultant, ce qui permet de
 fusionner aussi les PR de promotion, dont les commits créés par le bot ne sont pas signés.
 
-### 3.3 Passer le gate en mode `enforce`
+### 3.3 Passer le gate en mode `enforce` (fait)
 
 1. Vérifier que le dernier run sur `main` affiche `Résultat : OK` dans le résumé du gate (aucun résultat bloquant).
-2. Fusionner la PR qui passe `security/policy.json` à `"mode": "enforce"` (incluse dans cette branche).
+2. Fusionner la PR qui passe `security/policy.json` à `"mode": "enforce"`.
 3. Démontrer le blocage sur une branche `demo/...` (injection SQL, scénario 2 du guide), puis supprimer la branche.
 
 ### 3.4 Points d'attention

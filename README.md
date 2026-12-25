@@ -10,6 +10,9 @@ automatiques, et une seule décision (`gate`) autorise ou bloque la livraison.
 |---|---|
 | [Cahier des charges et état de l'art](docs/cahier-des-charges.md) | Besoins, architecture, choix techniques, référentiels |
 | [Politique de sécurité du pipeline](docs/politique-securite.md) | Seuils, exceptions, faux positifs, délais de correction |
+| [Checklist OWASP CI/CD](docs/checklist-owasp-cicd.md) | Protection de la chaîne, preuves |
+| [Rapport avant / après](docs/rapport-tests.md) | Failles détectées, durées |
+| [Rapport final](docs/rapport-final.md) | Synthèse du projet, limites |
 | Guide de réalisation (document de travail, hors dépôt) | Installation pas à pas, annexes ; les étapes citées ci-dessous y renvoient |
 
 ## Architecture
@@ -28,12 +31,14 @@ flowchart LR
   G -->|"KO"| N["Blocage + notify"]
   P --> ST["staging<br/>VM VMware : k3s, Kyverno, ZAP"]
   ST --> PR["promote<br/>gate DAST + PR GitOps"]
-  PR -->|"merge"| ARGO["Argo CD<br/>production Azure"]
+  PR -->|"merge"| ARGO["Argo CD<br/>production : namespace prod de la VM"]
 ```
 
 - **Staging (mode push)** : un runner auto-hébergé sur une VM VMware déploie sur k3s puis lance OWASP ZAP.
-- **Production (mode pull, GitOps)** : Argo CD, dans le cluster Azure, applique ce qui est fusionné dans
-  `gitops/prod`. Le pipeline n'a **aucun accès** au cluster de production.
+- **Production (mode pull, GitOps)** : Argo CD applique ce qui est fusionné dans `gitops/prod`, dans le namespace
+  `prod` de la même VM. Le compte du runner n'a aucun droit sur ce namespace.
+- **Azure** : le déploiement prévu (Terraform, `cloud-init`) est écrit mais **n'a pas été appliqué**, faute de temps et
+  de crédit.
 
 ## L'application
 
@@ -99,7 +104,7 @@ en CI, et un secret poussé reste dans l'historique Git (il faut alors le **rév
 3. **Corriger** dans la grande majorité des cas : mettre à jour la dépendance, paramétrer la requête,
    corriger la configuration.
 4. S'il s'agit d'un **faux positif** ou d'un risque accepté, suivre la procédure d'exception de la
-   [politique de sécurité](docs/politique-securite.md#5-exceptions-et-faux-positifs). Une exception est une PR
+   [politique de sécurité](docs/politique-securite.md#6-exceptions-et-faux-positifs). Une exception est une PR
    sur `security/exceptions.json`, relue, justifiée et datée.
 
 ### Règles à respecter
@@ -122,11 +127,14 @@ Fichier : [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml).
 | `test` | GitHub | ✅ | ✅ | Ruff, pytest, couverture ≥ 80 % |
 | `code-scan` | GitHub | ✅ | ✅ | Gitleaks (tout l'historique), Bandit, Semgrep, Trivy (dépendances et IaC), Checkov |
 | `image-scan` | GitHub | ✅ | ✅ | Hadolint, build, Trivy image, SBOM CycloneDX |
-| `gate` | GitHub | ✅ | ✅ | **Décision unique**, seul check obligatoire |
+| `gate` | GitHub | ✅ | ✅ | **Décision unique** (voir la remarque ci-dessous) |
 | `publish` | GitHub | – | ✅ | Push GHCR, signature Cosign sans clé, attestation du SBOM, vérification |
 | `staging` | VM | – | ✅ | Déploiement par empreinte, retour arrière si échec, smoke test, ZAP |
 | `promote` | GitHub | – | ✅ | Gate DAST, puis PR de promotion vers `gitops/prod` |
 | `notify` | GitHub | – | si échec | Alerte Telegram (si configurée) |
+
+> Le check `gate` n'est pas encore rendu obligatoire : la protection de `main` demande GitHub Pro sur un dépôt privé.
+> Ne pas fusionner une PR dont le gate est rouge.
 
 Infrastructure Azure : [`.github/workflows/infra.yml`](.github/workflows/infra.yml), lancé à la main
 (`plan`, `apply`, `destroy`), authentifié par OIDC, sans secret stocké.
@@ -158,7 +166,7 @@ policies/         namespaces.yaml, signed-images.yaml (Kyverno)
 infra/terraform/  main.tf, variables.tf, cloud-init.yaml
 security/         policy.json, exceptions.json
 scripts/          gate.py, setup-vm.sh, setup-runner.sh, azure-bootstrap.sh, mode.sh
-docs/             cahier des charges, politique de sécurité
+docs/             cahier des charges, politique, checklist OWASP, rapports
 ```
 
 ## Mise en place des environnements
@@ -169,8 +177,35 @@ Le détail pas à pas est dans le guide de réalisation (section 5, document de 
 |---|---|---|
 | VM de staging (Ubuntu Server 24.04, k3s, Kyverno) | `sudo bash scripts/setup-vm.sh` | Étapes 2 et 4 |
 | Runner auto-hébergé | `sudo bash scripts/setup-runner.sh <url> <jeton>` | Étape 5 |
-| Socle Azure (état, identités, OIDC, Key Vault) | `bash scripts/azure-bootstrap.sh itsayaah20/pfa-devsecops-secure-cicd` | Étape 7.3 |
-| Production Azure | workflow `infra` : `plan`, puis `apply` | Étape 7.4 |
+| Socle Azure, non appliqué (état, identités, OIDC, Key Vault) | `bash scripts/azure-bootstrap.sh itsayaah20/pfa-devsecops-secure-cicd` | Étape 7.3 |
+| Production Azure, non appliquée | workflow `infra` : `plan`, puis `apply` | Étape 7.4 |
+
+### Production sur la VM locale
+
+À faire sur la VM, après `setup-vm.sh`. Cette suite de commandes est reprise du guide (étape 7.5) et **n'a pas été
+rejouée telle quelle**.
+
+```bash
+# 1. Argo CD : copier le bloc HelmChart « argocd » de infra/terraform/cloud-init.yaml dans
+#    /var/lib/rancher/k3s/server/manifests/argocd.yaml, puis attendre les pods
+sudo kubectl -n argocd get pods
+
+# 2. Mot de passe de la base de production (setup-vm.sh ne le crée que pour staging)
+sudo kubectl -n prod get secret taskapp-db ||
+  sudo kubectl -n prod create secret generic taskapp-db --from-literal=password="$(openssl rand -hex 24)"
+
+# 3. Accès au dépôt privé avec une clé de déploiement en lecture seule (~/argocd, à supprimer ensuite)
+sudo kubectl -n argocd create secret generic repo --from-literal=type=git \
+  --from-literal=url=git@github.com:itsayaah20/pfa-devsecops-secure-cicd.git --from-file=sshPrivateKey="$HOME/argocd"
+sudo kubectl -n argocd label secret repo argocd.argoproj.io/secret-type=repository
+
+# 4. Application Argo CD
+sudo kubectl apply -f gitops/argocd/taskapp.yaml
+sudo kubectl -n argocd get application taskapp   # attendu : Synced, Healthy
+```
+
+L'application répond alors sur `http://prod.192.168.237.128.nip.io` (HTTP sur l'IP privée, à adapter dans
+`gitops/prod/kustomization.yaml` si l'IP de la VM change).
 
 > ⚠️ Toujours désallouer la VM Azure en fin de séance : `az vm deallocate -g rg-taskapp-prod -n vm-prod`.
 
