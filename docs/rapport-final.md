@@ -18,7 +18,7 @@ elle trouve un problème grave. Elle utilise quatre outils : Gitleaks, Semgrep, 
 Pour la tester, on a mis exprès 5 failles dans le code. Un pipeline classique (lint et tests) reste vert. La chaîne
 de sécurité voit les 5 et bloque. Elle coûte environ 3 minutes de plus par pull request.
 
-Deux choses restent à faire : rendre le blocage obligatoire sur GitHub, et vérifier que la production fonctionne.
+La production tourne sur une VM locale. Il reste à rendre le blocage obligatoire sur GitHub.
 
 ## 1. Le problème
 
@@ -112,12 +112,20 @@ le 25 décembre : publication, signature, déploiement, test de fumée, puis pul
 [51768207088](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/51768207088)). Le premier essai
 avait échoué parce que k3s n'avait pas fini de démarrer après l'allumage de la VM ; la relance a réussi.
 
-**Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle est **configurée sur la même VM**, dans
-un espace séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun
-accès. Le site est en HTTP sur l'adresse privée de la VM.
+**Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle tourne **sur la même VM**, dans un espace
+séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun accès. Le site
+est en HTTP sur l'adresse privée de la VM.
 
-*[À COMPLÉTER APRÈS VÉRIFICATION : Argo CD affiche `Synced Healthy`, une image non signée est refusée, une
-modification faite à la main est annulée. Sans ces trois captures, la production est configurée mais pas prouvée.]*
+Vérifications faites le 25 décembre sur la VM :
+
+| Essai | Résultat |
+|---|---|
+| État dans Argo CD | `Synced`, `Healthy` ; l'application et la base tournent |
+| Lancer une image hors de la liste (`nginx`) | refusée par Kyverno : « Image hors liste » |
+| Lancer un objet non signé de notre propre registre | refusé par Kyverno : « no signatures found » |
+| Arrêter l'application à la main (0 copie) | Argo CD l'a relancée |
+
+La liaison d'Argo CD avec le dépôt (clé en lecture seule, projet, application) a été faite à la main sur la VM.
 
 **Azure.** Le code Terraform est écrit et vérifié par Trivy, mais **il n'a jamais été appliqué**.
 
@@ -159,7 +167,8 @@ pas s'il protège quelque chose.
 ## 9. Les limites
 
 - Rien n'empêche techniquement de fusionner une pull request rouge.
-- La production n'est pas prouvée, n'a pas de HTTPS et partage la VM du staging.
+- La production n'a pas de HTTPS et partage la VM du staging.
+- La mise en place d'Argo CD sur la VM n'est pas automatisée par un script.
 - ZAP attaque une copie de l'application lancée pendant le pipeline, pas le staging : la configuration réseau de
   Kubernetes n'est pas testée par le DAST.
 - En retirant Checkov et Bandit, on a moins de règles de durcissement et un seul outil pour le code.
@@ -169,16 +178,15 @@ pas s'il protège quelque chose.
 ## 10. La suite
 
 1. Protéger `main` pour rendre le gate obligatoire.
-2. Vérifier la production et garder les preuves.
-3. Déployer sur Azure avec HTTPS.
-4. Suivre les failles et le temps de correction dans un tableau de bord.
+2. Déployer sur Azure avec HTTPS.
+3. Suivre les failles et le temps de correction dans un tableau de bord.
 
 ## 11. Conclusion
 
 La chaîne répond à la question : elle **détecte** les failles dès la pull request, elle **décide** avec une règle
 simple que tout le monde peut lire, et elle **se protège** avec des actions figées, peu de droits et des images
-signées. Le prix est d'environ 3 minutes par pull request. Il reste à rendre le blocage obligatoire et à prouver la
-production.
+signées. Le prix est d'environ 3 minutes par pull request. Il reste à rendre le blocage obligatoire et à déployer la
+production sur un vrai serveur.
 
 ---
 
@@ -189,6 +197,7 @@ production.
 | Avant / après | PR #23 (run 50798289834), PR #27 (run 51768576003) |
 | Gate vert sur le code livré | PR #26 (run 51767936925) |
 | Parcours complet sur `main` : publication, signature, staging, promotion | run 51768207088, PR #29 |
+| Production : Argo CD, refus de Kyverno, auto-réparation | terminal de la VM, 25 décembre (captures à joindre) |
 | Démonstrations de la première version | PR #16, #17, #19, #20, #21, et le dossier `Screen/` |
 
 À faire : une capture du tableau du gate des runs 51768576003 et 51767936925. Les rapports détaillés sont gardés 30
