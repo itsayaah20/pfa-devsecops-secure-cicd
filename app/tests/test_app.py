@@ -29,6 +29,14 @@ def test_xss_is_escaped():
     assert "<script>alert(1)" not in page
 
 
+def test_export_csv_neutralizes_formulas():
+    client.post("/api/tasks", json={"title": "=HYPERLINK(1)"})
+    response = client.get("/tasks.csv", params={"q": "HYPERLINK"})
+    assert response.headers["Content-Disposition"] == 'attachment; filename="taches.csv"'
+    assert response.headers["Content-Type"].startswith("text/csv")
+    assert '"\'=HYPERLINK(1)"' in response.text
+
+
 def test_security_headers():
     headers = client.get("/healthz").headers
     assert headers["X-Frame-Options"] == "DENY"

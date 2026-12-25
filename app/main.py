@@ -1,7 +1,9 @@
+import csv
+import io
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -39,10 +41,15 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-def find_tasks(q: str = "") -> list[dict]:
-    query = select(tasks).where(tasks.c.title.contains(q, autoescape=True)).limit(100)
+def find_tasks(q: str = "", limit: int = 100) -> list[dict]:
+    query = select(tasks).where(tasks.c.title.contains(q, autoescape=True)).limit(limit)
     with engine.connect() as conn:
         return [dict(row) for row in conn.execute(query).mappings()]
+
+
+def csv_safe(value: str) -> str:
+    """Empêche qu'un tableur exécute un titre comme une formule (injection CSV)."""
+    return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value
 
 
 @app.get("/healthz")
@@ -68,6 +75,20 @@ def index(request: Request, q: str = ""):
 @app.get("/api/tasks")
 def list_tasks(q: str = ""):
     return find_tasks(q)
+
+
+@app.get("/tasks.csv")
+def export_tasks(q: str = ""):
+    """Export CSV (séparateur « ; » et BOM UTF-8 pour Excel), avec le même filtre que la recherche."""
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", quoting=csv.QUOTE_ALL)
+    writer.writerow(["id", "titre"])
+    writer.writerows([t["id"], csv_safe(t["title"])] for t in find_tasks(q, limit=10_000))
+    return Response(
+        "\ufeff" + out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="taches.csv"'},
+    )
 
 
 @app.post("/api/tasks", status_code=201)

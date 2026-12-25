@@ -56,7 +56,8 @@ L'état de l'art complet est dans le [cahier des charges](cahier-des-charges.md)
 volontairement simple, le sujet du projet est la chaîne autour.
 
 Elle utilise des requêtes SQL paramétrées, échappe le texte affiché et envoie les en-têtes de sécurité du navigateur.
-Cinq tests couvrent la recherche, la validation, l'injection SQL, le XSS et les en-têtes.
+La liste s'exporte en CSV ; un titre qui ressemble à une formule de tableur est neutralisé (injection CSV).
+Six tests couvrent la recherche, la validation, l'injection SQL, le XSS, les en-têtes et l'export.
 
 ## 4. Le pipeline
 
