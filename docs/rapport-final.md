@@ -214,4 +214,4 @@ jours : les télécharger avant le 19 janvier 2027.
 | 5. Politique de sécurité | fait | `docs/politique-securite.md`, `security/` |
 | 6. Rapport avant / après | fait | `docs/rapport-tests.md` |
 | 7. Documentation | fait | `README.md`, `docs/` |
-| 8. Rapport, présentation, démonstration | rapport fait, présentation à préparer | `docs/rapport-final.md` |
+| 8. Rapport, présentation, démonstration | rapport et présentation faits, démonstration à répéter | `docs/rapport-final.md` |
