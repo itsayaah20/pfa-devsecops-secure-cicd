@@ -70,8 +70,8 @@ L'image part sur GitHub Container Registry, signée avec Cosign, puis elle est d
 (k3s). Une pull request propose ensuite de la passer en production, où Argo CD l'applique. Kyverno refuse toute image
 qui n'a pas été signée par ce pipeline.
 
-La VM doit être allumée pour que le déploiement se fasse. La production tourne sur cette même VM et reste à
-vérifier : le code Terraform pour Azure est écrit (`infra/`) mais n'a jamais été appliqué.
+La VM doit être allumée pour que le déploiement se fasse. La production tourne sur cette même VM (vérifiée le
+25 décembre) : le code Terraform pour Azure est écrit (`infra/`) mais n'a jamais été appliqué.
 
 ## Où est quoi
 

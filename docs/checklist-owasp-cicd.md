@@ -14,7 +14,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
 | SEC-6 Identifiants | des secrets qui traînent | Gitleaks, aucun secret de cloud stocké | ✅ |
 | SEC-7 Configuration | des machines mal réglées | runner et conteneurs non root, réseau fermé | 🟡 |
 | SEC-8 Services tiers | une action GitHub piégée | actions fixées par empreinte | ✅ |
-| SEC-9 Intégrité | l'image est remplacée | image signée, SBOM, Kyverno | 🟡 |
+| SEC-9 Intégrité | l'image est remplacée | image signée, SBOM, Kyverno | ✅ |
 | SEC-10 Visibilité | on ne voit pas l'attaque | résumé du gate, rapports gardés 30 jours | 🟡 |
 
 ## Les preuves, risque par risque
@@ -22,29 +22,48 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
 | Risque | Où c'est réglé | Comment le prouver |
 |---|---|---|
 | SEC-1 | [`protection-main.json`](../.github/rulesets/protection-main.json), [`policy.json`](../security/policy.json) | gate rouge sur la PR #27 ; la règle de protection n'est pas appliquée |
-| SEC-2 | clé `argocd-prod-vm` | *Settings → Deploy keys* (« Read-only ») ; page de la 2FA, sans les codes de secours |
+| SEC-2 | clé `argocd-vm` | *Settings → Deploy keys* (« Read-only ») ; page de la 2FA, sans les codes de secours |
 | SEC-3 | [`requirements.txt`](../app/requirements.txt), [`dependabot.yml`](../.github/dependabot.yml) | les 5 CVE bloquées sur la PR #27. **Aucune PR Dependabot reçue** : vérifier *Settings → Code security* |
 | SEC-4 | [`pipeline.yml`](../.github/workflows/pipeline.yml) | jobs `publish`, `staging` et `promote` sautés sur une PR (run 51768576003) |
 | SEC-5 | `pipeline.yml` (`permissions:`) | extrait du fichier ; sur la VM : `sudo -u runner kubectl auth can-i create pods -n prod` doit répondre `no` |
 | SEC-6 | [`.gitignore`](../.gitignore), Gitleaks | faux jeton bloqué (PR #27) ; *Settings → Secrets* vide |
 | SEC-7 | [`setup-vm.sh`](../scripts/setup-vm.sh), [`k8s/base/`](../k8s/base/) | sur la VM : `id runner`, `kubectl get ns staging --show-labels` |
 | SEC-8 | `pipeline.yml`, `infra.yml` | `grep -n "uses:" .github/workflows/*.yml` |
-| SEC-9 | job `publish`, [`signed-images.yaml`](../policies/signed-images.yaml) | résumé « Image publiée et signée » (run 51768207088) ; le test Kyverno ci-dessous doit être **refusé** |
+| SEC-9 | job `publish`, [`signed-images.yaml`](../policies/signed-images.yaml) | résumé « Image publiée et signée » (run 51768207088) ; les deux tests Kyverno ci-dessous sont **refusés** |
 | SEC-10 | [`gate.py`](../scripts/gate.py) | résumé d'un run et liste de ses artefacts |
 
-Tester Kyverno sur la VM. Le pod respecte les règles de Kubernetes (non root, droits retirés), seule son image est
-interdite : le refus vient donc bien de Kyverno, avec le message « Image hors liste ». `--dry-run=server` ne crée rien.
+Tester Kyverno sur la VM (fait le 25 décembre, les deux pods ont été refusés). Chaque pod respecte les règles de
+Kubernetes (non root, droits retirés), seule son image pose problème : le refus vient donc bien de Kyverno.
+`--dry-run=server` ne crée rien.
+
+Image hors de la liste, réponse « Image hors liste » :
 
 ```bash
-sudo k3s kubectl -n staging apply --dry-run=server -f - <<'EOF'
+sudo k3s kubectl -n prod apply --dry-run=server -f - <<'EOF'
 apiVersion: v1
 kind: Pod
-metadata: {name: test-kyverno}
+metadata: {name: test-liste}
 spec:
   securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: test
       image: docker.io/library/nginx:alpine
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+EOF
+```
+
+Objet non signé de notre registre (ici l'index des signatures lui-même), réponse « no signatures found » :
+
+```bash
+sudo k3s kubectl -n prod apply --dry-run=server -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: test-signature}
+spec:
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: test
+      image: ghcr.io/itsayaah20/taskapp@sha256:5459e57d983cf6bc263ed8d2453cc88f7b6c0b5732698c84cefee2406163888c
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
 EOF
 ```
