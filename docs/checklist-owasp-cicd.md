@@ -29,8 +29,25 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
 | SEC-6 | [`.gitignore`](../.gitignore), Gitleaks | faux jeton bloqué (PR #27) ; *Settings → Secrets* vide |
 | SEC-7 | [`setup-vm.sh`](../scripts/setup-vm.sh), [`k8s/base/`](../k8s/base/) | sur la VM : `id runner`, `kubectl get ns staging --show-labels` |
 | SEC-8 | `pipeline.yml`, `infra.yml` | `grep -n "uses:" .github/workflows/*.yml` |
-| SEC-9 | job `publish`, [`signed-images.yaml`](../policies/signed-images.yaml) | résumé « Image publiée et signée » (run 51768207088) ; sur la VM, `kubectl run test --image=nginx -n staging` doit être **refusé** |
+| SEC-9 | job `publish`, [`signed-images.yaml`](../policies/signed-images.yaml) | résumé « Image publiée et signée » (run 51768207088) ; le test Kyverno ci-dessous doit être **refusé** |
 | SEC-10 | [`gate.py`](../scripts/gate.py) | résumé d'un run et liste de ses artefacts |
+
+Tester Kyverno sur la VM. Le pod respecte les règles de Kubernetes (non root, droits retirés), seule son image est
+interdite : le refus vient donc bien de Kyverno, avec le message « Image hors liste ». `--dry-run=server` ne crée rien.
+
+```bash
+sudo k3s kubectl -n staging apply --dry-run=server -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: test-kyverno}
+spec:
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: test
+      image: docker.io/library/nginx:alpine
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+EOF
+```
 
 Vérifier la signature d'une image :
 

@@ -107,11 +107,10 @@ Le détail, risque par risque, est dans la [checklist OWASP CI/CD](checklist-owa
 
 ## 6. Le déploiement
 
-**Staging.** La VM locale (Ubuntu, k3s) reçoit l'image signée. Ce parcours a réussi avec la première version du
-pipeline (run [50630628903](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/50630628903)). Avec
-la version simplifiée, l'image a bien été publiée et signée (run
-[51768207088](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/51768207088)) ; le déploiement
-attend que la VM soit allumée.
+**Staging.** La VM locale (Ubuntu, k3s) reçoit l'image signée. Le parcours complet a réussi avec la version simplifiée
+le 25 décembre : publication, signature, déploiement, test de fumée, puis pull request de promotion (run
+[51768207088](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/51768207088)). Le premier essai
+avait échoué parce que k3s n'avait pas fini de démarrer après l'allumage de la VM ; la relance a réussi.
 
 **Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle est **configurée sur la même VM**, dans
 un espace séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun
@@ -189,7 +188,7 @@ production.
 |---|---|
 | Avant / après | PR #23 (run 50798289834), PR #27 (run 51768576003) |
 | Gate vert sur le code livré | PR #26 (run 51767936925) |
-| Publication et signature sur `main` | run 51768207088 |
+| Parcours complet sur `main` : publication, signature, staging, promotion | run 51768207088, PR #29 |
 | Démonstrations de la première version | PR #16, #17, #19, #20, #21, et le dossier `Screen/` |
 
 À faire : une capture du tableau du gate des runs 51768576003 et 51767936925. Les rapports détaillés sont gardés 30
