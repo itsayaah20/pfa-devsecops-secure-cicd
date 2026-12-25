@@ -12,325 +12,198 @@
 
 ## Résumé
 
-Ce projet construit une chaîne CI/CD qui analyse, signe et déploie une petite application web, et qui bloque les
-livraisons non conformes. Les contrôles couvrent les secrets, le code, les dépendances, l'image, l'infrastructure
-et l'application en fonctionnement. Une décision unique, le *quality gate*, les agrège selon une politique versionnée.
+Ce projet construit une chaîne qui vérifie la sécurité d'une application à chaque modification, et qui bloque quand
+elle trouve un problème grave. Elle utilise quatre outils : Gitleaks, Semgrep, Trivy et OWASP ZAP.
 
-Sur un même code contenant 5 failles introduites volontairement, un pipeline limité au build et aux tests reste vert,
-alors que la chaîne complète détecte les 5 et bloque. Elle ajoute environ 1 min 40 s à une pull request. La
-production est configurée en GitOps sur la VM locale ; son fonctionnement reste à vérifier, et le déploiement Azure
-prévu n'a pas été réalisé.
+Pour la tester, on a mis exprès 5 failles dans le code. Un pipeline classique (lint et tests) reste vert. La chaîne
+de sécurité voit les 5 et bloque. Elle coûte environ 3 minutes de plus par pull request.
 
-## Sommaire
+Deux choses restent à faire : rendre le blocage obligatoire sur GitHub, et vérifier que la production fonctionne.
 
-1. Contexte, problématique et objectifs
-2. État de l'art
-3. Architecture et choix techniques
-4. L'application
-5. Le pipeline et le quality gate
-6. Conteneurs, infrastructure et protection de la chaîne
-7. Déploiement
-8. Résultats
-9. Difficultés rencontrées
-10. Limites et perspectives
-11. Conclusion
+## 1. Le problème
 
-Annexes : preuves, état des livrables.
+Aujourd'hui on livre du code très souvent. Si on ne s'occupe de la sécurité qu'à la fin, on découvre les failles
+tard, elles coûtent cher et elles finissent en production. La chaîne de livraison est elle-même une cible : elle a
+des secrets et le droit de déployer.
 
----
+**Comment construire une chaîne CI/CD qui détecte les failles automatiquement, bloque ce qui n'est pas conforme et
+se protège elle-même, sans ralentir le développeur ?**
 
-## 1. Contexte, problématique et objectifs
+## 2. L'idée du DevSecOps
 
-Les équipes livrent aujourd'hui plusieurs fois par jour. Quand la sécurité n'intervient qu'à la fin, les failles sont
-découvertes tard, coûtent cher à corriger et arrivent en production. La chaîne de livraison est elle-même devenue une
-cible : elle détient des secrets, exécute du code tiers et a le droit de déployer.
+On ne laisse pas la sécurité à la fin : on la vérifie à chaque étape, automatiquement. Plus une faille est vue tôt,
+plus elle est facile à corriger, car son auteur a encore le code en tête.
 
-**Problématique.** Comment concevoir une chaîne CI/CD qui détecte automatiquement les vulnérabilités, bloque les
-livraisons non conformes et se protège elle-même, sans ralentir le développement ?
+Aucun outil ne voit tout, d'où plusieurs familles de tests :
 
-**Objectifs.** Appliquer les principes DevSecOps ; construire une chaîne complète pour une application de
-démonstration ; contrôler chaque étape ; définir des critères bloquants et une gestion des exceptions ; sécuriser la
-chaîne ; mesurer le résultat. Le détail des exigences figure dans le
-[cahier des charges](cahier-des-charges.md).
+| Famille | La question | Outil |
+|---|---|---|
+| Secrets | Un mot de passe traîne-t-il dans le dépôt ? | Gitleaks |
+| SAST | Le code contient-il un motif dangereux ? | Semgrep |
+| SCA | Une bibliothèque a-t-elle une faille connue ? | Trivy |
+| Image et IaC | L'image ou la configuration est-elle mal réglée ? | Trivy |
+| DAST | Peut-on attaquer l'application qui tourne ? | OWASP ZAP |
 
-## 2. État de l'art
+La chaîne d'approvisionnement compte aussi. En mars 2026, des versions de l'action GitHub de Trivy ont été
+remplacées par un voleur de secrets (CVE-2026-33634). Depuis, toutes les actions du projet sont fixées par leur
+empreinte exacte, pas par un numéro de version.
 
-L'état de l'art complet est dans la partie B du [cahier des charges](cahier-des-charges.md). L'essentiel :
+L'état de l'art complet est dans le [cahier des charges](cahier-des-charges.md).
 
-**DevSecOps et *shift left*.** La sécurité devient une responsabilité partagée et automatisée. Plus une faille est
-détectée tôt, moins elle coûte : dans la pull request, son auteur la corrige avec le contexte en tête. Certaines
-faiblesses n'apparaissent qu'à l'exécution, ce qui impose aussi des contrôles après déploiement.
+## 3. L'application
 
-**Des familles de tests complémentaires.**
+**TaskApp** est une petite liste de tâches : une page web et une API, écrites avec FastAPI, sur PostgreSQL. Elle est
+volontairement simple, le sujet du projet est la chaîne autour.
 
-| Famille | Ce qu'elle voit | Ce qu'elle ne voit pas | Outils retenus |
-|---|---|---|---|
-| Secrets | jetons et clés dans l'historique Git | les failles du code | Gitleaks |
-| SAST | motifs dangereux dans le code source | la configuration d'exécution | Bandit, Semgrep |
-| SCA | dépendances avec CVE connues | les failles non publiées | Trivy, Dependabot |
-| Image et IaC | paquets système, mauvaises configurations | les modifications faites à la main | Trivy, Checkov, Hadolint |
-| DAST | comportement de l'application attaquée | la ligne fautive, les pages non découvertes | OWASP ZAP |
+Elle utilise des requêtes SQL paramétrées, échappe le texte affiché et envoie les en-têtes de sécurité du navigateur.
+Cinq tests couvrent la recherche, la validation, l'injection SQL, le XSS et les en-têtes.
 
-**Chaîne d'approvisionnement.** SolarWinds (2020) montre qu'une signature ne vaut que si le build est intègre ;
-Codecov (2021), qu'un script tiers exécuté dans la CI peut voler des secrets ; la compromission de `trivy-action`
-(mars 2026, CVE-2026-33634), qu'un *tag* d'action peut être redirigé. Ce dernier incident explique deux règles du
-projet : actions épinglées par SHA de commit et binaires vérifiés par somme de contrôle.
-
-**Référentiels.** OWASP Top 10 CI/CD (checklist de la chaîne), NIST SSDF (justification des contrôles), SLSA
-(perspective), CIS Benchmarks (perspective).
-
-## 3. Architecture et choix techniques
+## 4. Le pipeline
 
 ```mermaid
 flowchart LR
-  DEV["Poste développeur<br/>pre-commit"] -->|"pull request"| CI
-
-  subgraph CI["GitHub Actions, runners hébergés"]
-    T["test"] --> G{"gate"}
-    S["code-scan"] --> G
-    I["image-scan"] --> G
-    G -->|"OK, main"| P["publish<br/>GHCR + Cosign"]
-  end
-
-  G -->|"KO"| N["Blocage"]
-
-  subgraph VM["VM locale : k3s + Kyverno"]
-    ST["namespace staging"]
-    PR["namespace prod"]
-  end
-
-  P -->|"runner auto-hébergé"| ST
-  ST -->|"OWASP ZAP"| Q{"gate DAST"}
-  Q -->|"OK"| MR["PR de promotion<br/>gitops/prod"]
-  MR -->|"fusion, puis Argo CD (mode pull)"| PR
+  PR["pull request"] --> T["tests"] & S["Gitleaks, Semgrep, Trivy"] & I["image + Trivy"] & D["OWASP ZAP"]
+  T & S & I & D --> G{"gate"}
+  G -->|"rouge"| X["on corrige"]
+  G -->|"vert, sur main"| P["image signée"]
+  P --> ST["staging (VM)"]
+  ST --> MR["PR de promotion"]
+  MR -->|"Argo CD"| PROD["production (VM)"]
 ```
 
-Deux modes de déploiement sont volontairement différents. Le **staging** est en mode *push* : un runner sur la VM
-déploie puis lance ZAP, ce qui suppose de savoir quand le déploiement est terminé. La **production** est en mode
-*pull* : Argo CD lit l'état désiré dans Git, et le pipeline n'a aucun droit sur le namespace `prod`.
-
-| Besoin | Choix | Raison |
-|---|---|---|
-| Dépôt et orchestrateur | GitHub, GitHub Actions | pas de serveur à maintenir, identité OIDC native |
-| Registre | GitHub Container Registry | intégré, sans ressource locale |
-| Scan dépendances, image, IaC, SBOM | Trivy | un seul outil pour quatre usages |
-| Second avis IaC | Checkov | règles Kubernetes et Dockerfile complémentaires |
-| Signature | Cosign sans clé | aucune clé privée durable à voler |
-| Admission | Kyverno | vérifie les signatures Cosign |
-| Orchestration | k3s | léger, adapté à une VM |
-
-GitLab, Jenkins, Harbor et SonarQube Server ont été écartés pour leur consommation de mémoire ; tfsec parce que
-Trivy reprend son moteur ; Syft et Grype parce que Trivy couvre le besoin.
-
-## 4. L'application
-
-**TaskApp** est une application volontairement petite : une page web et une API JSON de gestion de tâches, écrites
-avec FastAPI, Jinja2 et SQLAlchemy Core, sur PostgreSQL. Elle sert de support aux contrôles.
-
-| Route | Rôle |
-|---|---|
-| `GET /` | liste, recherche et ajout de tâches |
-| `GET /api/tasks?q=` | liste filtrée en JSON |
-| `POST /api/tasks` | création (titre de 1 à 120 caractères) |
-| `GET /healthz`, `GET /readyz` | sondes de vie et de disponibilité |
-
-Mesures intégrées : requêtes SQL paramétrées, échappement automatique des gabarits, en-têtes CSP,
-`X-Frame-Options`, `X-Content-Type-Options` et `Referrer-Policy`, documentation d'API désactivée. Cinq tests
-couvrent la recherche, la validation, l'injection SQL, le XSS et les en-têtes, avec une couverture de 100 %
-(49 instructions, mesure locale) et un seuil de 80 % imposé en CI.
-
-## 5. Le pipeline et le quality gate
-
-Fichier : [`pipeline.yml`](../.github/workflows/pipeline.yml).
-
-| Job | Sur PR | Sur `main` | Rôle |
+| Job | Sur une PR | Sur `main` | Ce qu'il fait |
 |---|---|---|---|
-| `test` | oui | oui | Ruff, pytest, couverture |
-| `code-scan` | oui | oui | Gitleaks, Bandit, Semgrep, Trivy (dépendances et configuration), Checkov |
-| `image-scan` | oui | oui | Hadolint, construction, Trivy image, SBOM CycloneDX |
-| `gate` | oui | oui | décision unique |
-| `publish` | non | oui | publication, signature, attestation, vérification |
-| `staging` | non | oui | déploiement par empreinte, retour arrière, test de fumée, ZAP |
-| `promote` | non | oui | gate DAST puis PR de promotion |
-| `notify` | non | en cas d'échec | alerte Telegram, si elle est configurée |
+| `test` | oui | oui | lint et tests, au moins 80 % de couverture |
+| `code-scan` | oui | oui | Gitleaks, Semgrep, Trivy (dépendances et configuration) |
+| `image-scan` | oui | oui | construit l'image, Trivy, inventaire SBOM |
+| `dast` | oui | oui | démarre l'application avec Docker Compose, ZAP l'attaque |
+| `gate` | oui | oui | lit tous les rapports et décide |
+| `publish` | non | oui | envoie l'image sur GitHub et la signe avec Cosign |
+| `staging` | non | oui | déploie sur la VM, revient en arrière si ça échoue |
+| `promote` | non | oui | propose la mise en production par une pull request |
 
-### La politique de sécurité
+### La règle du gate
 
-- Blocage sur les sévérités **CRITICAL** et **HIGH** ; tout résultat Gitleaks bloque.
-- Certaines règles classées plus bas par l'outil sont **remontées en HIGH** (injection SQL Bandit `B608`,
-  règles Checkov sur le durcissement Kubernetes, Docker et Azure).
-- **Fail-closed** : un rapport attendu mais absent bloque.
-- Les vulnérabilités **sans correctif disponible** ne bloquent pas.
-- Chaque **exception** précise l'outil, la règle, la raison, l'approbateur et une date d'expiration
-  ([`exceptions.json`](../security/exceptions.json), 6 exceptions valables jusqu'au 30 juin 2027).
+- un résultat **CRITICAL** ou **HIGH** bloque ;
+- un secret bloque toujours ;
+- un rapport manquant bloque : pas de rapport ne veut pas dire pas de faille ;
+- une faille sans correctif disponible ne bloque pas ;
+- une exception est possible, mais écrite, justifiée et datée.
 
-Le gate a d'abord fonctionné en mode *audit*, puis est passé en mode *enforce*. La logique tient dans un script
-court, [`gate.py`](../scripts/gate.py), facile à expliquer et à relire.
+La règle tient dans un script court, [`gate.py`](../scripts/gate.py). On a commencé en mode « on affiche », puis on
+est passé en mode « on bloque ». Le détail est dans la [politique de sécurité](politique-securite.md).
 
-## 6. Conteneurs, infrastructure et protection de la chaîne
+## 5. La sécurité de l'image et de la chaîne
 
-**Image.** Construction en plusieurs étapes, base `python:3.13-alpine` épinglée par empreinte, utilisateur 10001,
-`pip` retiré de l'image finale, `HEALTHCHECK`. L'image publiée est exactement celle qui a été scannée.
+- L'image est petite (Alpine), ne tourne pas en root et ne contient plus `pip`.
+- Sur Kubernetes : pas de root, disque en lecture seule, droits Linux retirés, réseau fermé par défaut.
+- L'image publiée est exactement celle qui a été scannée, et elle est signée.
+- Kyverno refuse dans le cluster les images qui ne sont pas signées par ce pipeline.
+- Le pipeline n'a que les droits de lecture, sauf les jobs qui ont besoin d'écrire.
+- Le runner de la VM ne s'exécute jamais sur une pull request.
+- Les commits sont signés depuis le 20 décembre 2026.
 
-**Kubernetes.** Namespaces en Pod Security `restricted`, conteneurs non root avec système de fichiers en lecture
-seule, capacités supprimées, profil seccomp, limites de ressources, jeton de service non monté, politique réseau
-« tout interdit par défaut ».
+Le détail, risque par risque, est dans la [checklist OWASP CI/CD](checklist-owasp-cicd.md).
 
-**Admission.** Deux politiques Kyverno s'appliquent à `staging` et `prod` : seuls le registre du projet (par
-empreinte) et l'image PostgreSQL officielle sont autorisés ; les images du projet doivent être signées par
-`pipeline.yml` sur la branche `main`.
+## 6. Le déploiement
 
-**Signature et inventaire.** Chaque image publiée est signée avec Cosign sans clé, et son SBOM CycloneDX est
-attesté. Le pipeline vérifie ensuite les deux.
+**Staging.** La VM locale (Ubuntu, k3s) reçoit l'image signée. Ce parcours a réussi avec la première version du
+pipeline (run [50630628903](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/50630628903)). Avec
+la version simplifiée, l'image a bien été publiée et signée (run
+[51768207088](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/51768207088)) ; le déploiement
+attend que la VM soit allumée.
 
-### Protection de la chaîne (OWASP Top 10 CI/CD)
+**Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle est **configurée sur la même VM**, dans
+un espace séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun
+accès. Le site est en HTTP sur l'adresse privée de la VM.
 
-| Risque | Mesure en place | Limite |
+*[À COMPLÉTER APRÈS VÉRIFICATION : Argo CD affiche `Synced Healthy`, une image non signée est refusée, une
+modification faite à la main est annulée. Sans ces trois captures, la production est configurée mais pas prouvée.]*
+
+**Azure.** Le code Terraform est écrit et vérifié par Trivy, mais **il n'a jamais été appliqué**.
+
+## 7. Les résultats
+
+Le détail est dans le [rapport de tests](rapport-tests.md).
+
+| | Pipeline classique | Chaîne de sécurité |
 |---|---|---|
-| SEC-1 contrôle de flux | PR, gate en `enforce`, PR de promotion | **`main` non protégée** (GitHub Pro requis) |
-| SEC-2 identités | compte unique, clé de déploiement en lecture seule | pas de second relecteur |
-| SEC-3 dépendances | versions épinglées, Trivy, Dependabot configuré | aucune PR Dependabot reçue ; pas d'empreintes sur les paquets Python |
-| SEC-4 pipeline empoisonné | dépôt privé, runner jamais utilisé sur une PR | |
-| SEC-5 droits du pipeline | `contents: read` par défaut, droits job par job | |
-| SEC-6 identifiants | aucun secret de cloud stocké, Gitleaks | |
-| SEC-7 configuration | runner non root, sans `sudo` ni groupe `docker` | runner persistant |
-| SEC-8 services tiers | actions épinglées par SHA | pas de liste d'actions autorisées dans les réglages |
-| SEC-9 intégrité | signature, SBOM attesté, déploiement par empreinte | pas de provenance SLSA |
-| SEC-10 visibilité | tableau du gate, rapports conservés 30 jours | pas de tableau de bord central |
-
-Les commits sont signés avec une clé SSH depuis le 20 décembre 2026. Le détail figure dans la
-[checklist OWASP CI/CD](checklist-owasp-cicd.md).
-
-## 7. Déploiement
-
-### Staging
-
-Un runner auto-hébergé tourne sur une VM Ubuntu avec k3s et Kyverno, sous un compte dédié dont les droits
-Kubernetes se limitent au namespace `staging`. Le déploiement se fait par empreinte, avec retour arrière si le
-déploiement échoue, puis test de fumée et scan ZAP. Ce parcours a réussi sur `main`
-(run [50630628903](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/50630628903)).
-
-### Production
-
-La production devait tourner sur une VM Azure. Faute de temps et de crédit, elle est **configurée dans le namespace
-`prod` de la VM locale** : Argo CD doit appliquer `gitops/prod`, mis à jour par les PR de promotion
-(PR [#22](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/pull/22)). L'accès se fait en HTTP sur l'IP privée,
-sans TLS.
-
-*[À COMPLÉTER APRÈS VÉRIFICATION : état `Synced Healthy` d'Argo CD, refus d'une image non signée, annulation d'une
-modification manuelle. Tant que ces trois captures manquent, la production est configurée mais non prouvée.]*
-
-### Infrastructure Azure
-
-Le code Terraform (réseau, règles de filtrage, VM), analysé par Trivy et Checkov, et le script `cloud-init` (k3s,
-Kyverno, Argo CD, lecture du secret dans Key Vault) sont versionnés. **Ils n'ont pas été appliqués.**
-
-## 8. Résultats
-
-### Avant / après
-
-Méthode et détail dans le [rapport de tests](rapport-tests.md).
-
-| | Build et tests seuls | Chaîne complète |
-|---|---|---|
-| Failles détectées (sur 5) | 0 | 5 |
+| Failles vues (sur 5) | 0 | 5 |
 | Décision | vert | bloqué |
-| Durée sur la pull request | 29 s | 128 s |
+| Durée | 29 s | 3 min 22 s |
 
-Le test d'injection SQL était désactivé dans les deux cas pour que le gate affiche son tableau. Actif, il aurait fait
-échouer aussi le pipeline de base sur cette seule faille.
-
-L'escalade de privilèges Kubernetes n'est bloquée que par Checkov : Trivy la classe sous le seuil. Ce cas justifie
-la présence de deux outils d'analyse d'infrastructure.
-
-### Contrôles éprouvés un par un
-
-| Scénario | Ce qui a bloqué | Run |
-|---|---|---|
-| Injection SQL | test, puis Bandit et Semgrep ; vert après correction | 50634454918, 50635168500, 50636479680 |
-| Dépendance vulnérable | Trivy, 5 CVE HIGH | 50637683493 |
-| Image en root | Semgrep, Trivy, Checkov | 50653690152 |
-| Privilèges Kubernetes | Checkov | 50653763920 |
-| Faux secret | Gitleaks | 50663767739 |
-
-### État du code livré
-
-0 vulnérabilité CRITICAL ou HIGH ; 5 MEDIUM et 8 LOW de configuration restent visibles. ZAP : 0 échec, 141 règles
-passées, 2 avertissements sur des en-têtes absents (`Permissions-Policy`, `Cross-Origin-Resource-Policy`).
-
-### Performance
-
-La durée médiane d'une PR est de 120 secondes sur 22 runs, bien sous l'objectif de 10 minutes. Le scan ZAP, exécuté
-seulement après fusion, a duré de 5 à 27 minutes : c'est le principal poste à optimiser.
-
-## 9. Difficultés rencontrées
-
-| Difficulté | Solution ou conséquence |
+| Faille | Vue par |
 |---|---|
-| `pip` dans l'image apportait des bibliothèques avec des CVE HIGH | `pip` retiré de l'image finale |
-| Checkov ne fournit pas de sévérité : 24 résultats ne pouvaient jamais bloquer | analyse des manifestes réellement déployés, liste de règles remontées en HIGH, exceptions justifiées |
-| Image ZAP volumineuse | récupération séparée du scan et conservation en cache sur le runner |
-| Les PR ouvertes par le bot ne lancent pas le gate d'elles-mêmes | relance manuelle avant fusion |
-| Gitleaks analyse toutes les branches récupérées | une branche de démonstration avec un faux secret doit être supprimée aussitôt |
-| Windows bloque la construction du hook pre-commit Gitleaks | hook sauté sur ce poste ; Gitleaks reste appliqué en CI |
-| Protection de branche indisponible sur un dépôt privé gratuit | ruleset préparé, non appliqué |
-| Temps et crédit insuffisants pour Azure | production repliée sur la VM locale |
+| Faux jeton dans le code | Gitleaks |
+| Injection SQL | Semgrep, puis ZAP qui l'a exploitée |
+| Bibliothèque vulnérable | Trivy (5 CVE) |
+| Conteneur en root | Semgrep, Trivy |
+| Privilèges Kubernetes | Trivy, avec une règle qu'on a renforcée |
 
-## 10. Limites et perspectives
+Sur le code livré, il ne reste aucune faille CRITICAL ou HIGH.
 
-**Limites.** La fusion d'une PR rouge reste possible. La production n'est pas prouvée en fonctionnement, sans TLS, et
-partage la VM du staging. Il n'y a ni haute disponibilité ni sauvegarde de la base. Les résultats ne sont pas
-centralisés et le temps moyen de correction n'est pas mesuré. Les failles de démonstration sont des cas connus des
-outils. Le refus d'une image non signée par Kyverno n'a pas fait l'objet d'une capture.
+## 8. Ce qui a été difficile, et ce qu'on a appris
 
-**Perspectives, par priorité.**
+| Difficulté | Ce qu'on a fait |
+|---|---|
+| `pip` dans l'image apportait des failles | on l'a retiré de l'image finale |
+| La première version avait trop d'outils à expliquer | on est passé à quatre outils |
+| Un outil peut voir une faille sans la bloquer | on a réglé la sévérité et vérifié en essayant de le faire échouer |
+| ZAP était lent sur la VM (jusqu'à 27 min) | on le lance sur les machines de GitHub, environ 3 min |
+| Windows bloque certains outils sur le poste | ils tournent dans le pipeline |
+| Protéger `main` demande GitHub Pro | règle préparée, pas appliquée |
+| Pas assez de temps ni de crédit pour Azure | production sur la VM locale |
 
-1. Activer la protection de `main` (GitHub Pro) pour rendre le gate obligatoire.
-2. Vérifier la production et prouver le contrôle d'admission.
-3. Déployer sur Azure avec Terraform, avec TLS.
-4. Centraliser les résultats dans DefectDojo et suivre le temps de correction.
-5. Tester sur PostgreSQL et scanner l'API avec une description OpenAPI.
-6. Figer les dépendances Python avec leurs empreintes et produire une provenance SLSA.
-7. Exécuter les benchmarks CIS et analyser les licences.
+La leçon principale : **installer un outil ne suffit pas**. Tant qu'on n'a pas essayé de le faire échouer, on ne sait
+pas s'il protège quelque chose.
+
+## 9. Les limites
+
+- Rien n'empêche techniquement de fusionner une pull request rouge.
+- La production n'est pas prouvée, n'a pas de HTTPS et partage la VM du staging.
+- ZAP attaque une copie de l'application lancée pendant le pipeline, pas le staging : la configuration réseau de
+  Kubernetes n'est pas testée par le DAST.
+- En retirant Checkov et Bandit, on a moins de règles de durcissement et un seul outil pour le code.
+- Les résultats ne sont pas rassemblés dans un tableau de bord (DefectDojo, Grafana non installés).
+- Pas de haute disponibilité ni de sauvegarde de la base.
+
+## 10. La suite
+
+1. Protéger `main` pour rendre le gate obligatoire.
+2. Vérifier la production et garder les preuves.
+3. Déployer sur Azure avec HTTPS.
+4. Suivre les failles et le temps de correction dans un tableau de bord.
 
 ## 11. Conclusion
 
-La chaîne répond à la problématique sur trois points : elle **détecte** les failles dès la pull request, elle
-**décide** de façon automatique et explicable, et elle **se protège** par des actions épinglées, des droits réduits
-et des images signées, en environ deux minutes par PR. Le principal enseignement est qu'un outil installé
-ne suffit pas : Checkov s'exécutait sans pouvoir bloquer quoi que ce soit, et seule la tentative de le faire échouer
-permet de le savoir.
-
-Deux conditions manquent pour parler d'une chaîne aboutie : rendre le gate obligatoire sur `main` et prouver la
+La chaîne répond à la question : elle **détecte** les failles dès la pull request, elle **décide** avec une règle
+simple que tout le monde peut lire, et elle **se protège** avec des actions figées, peu de droits et des images
+signées. Le prix est d'environ 3 minutes par pull request. Il reste à rendre le blocage obligatoire et à prouver la
 production.
 
 ---
 
-## Annexe A : preuves
+## Annexe A : les preuves
 
-| Preuve | Emplacement |
+| Preuve | Où |
 |---|---|
-| Avant / après | PR #23 (run 50798289834), PR #24 (run 50798305250) |
-| Démonstration de blocage | PR #16, #17, #19, #20, #21 |
-| Pipeline complet sur `main` | run 50630628903 |
-| Scénarios rejouables | `demo/DEROULE.md` |
+| Avant / après | PR #23 (run 50798289834), PR #27 (run 51768576003) |
+| Gate vert sur le code livré | PR #26 (run 51767936925) |
+| Publication et signature sur `main` | run 51768207088 |
+| Démonstrations de la première version | PR #16, #17, #19, #20, #21, et le dossier `Screen/` |
 
-Captures à insérer (dossier `Screen/`, sauf `1.png` à la racine) : installation de la VM et refus d'un pod non
-conforme (`1.png`), installation du runner (`2.png`), injection bloquée (`demo-2b-ci-bloque.png`, `demo-2c-tableau-gate.png`), correction
-(`demo-2d-corrige-vert.png`), dépendance (`scenario3.png`), conteneur root (`Conteneur en root (PR 19).png`),
-privilèges (`Privilèges Kubernetes (PR 20).png`), faux secret (`3.png`, `4.png`).
+À faire : une capture du tableau du gate des runs 51768576003 et 51767936925. Les rapports détaillés sont gardés 30
+jours : les télécharger avant le 19 janvier 2027.
 
-Les artefacts de rapports GitHub expirent 30 jours après chaque run : les télécharger avant le 19 janvier 2027.
+## Annexe B : les livrables du sujet
 
-## Annexe B : état des livrables
-
-| Livrable du sujet | État | Emplacement |
+| Livrable | État | Où |
 |---|---|---|
 | 1. Cahier des charges et état de l'art | fait | `docs/cahier-des-charges.md` |
 | 2. Application et Dockerfile | fait | `app/` |
 | 3. Pipeline as code | fait | `.github/workflows/pipeline.yml` |
-| 4. Infrastructure par code | partiel : Kubernetes appliqué, Terraform non appliqué | `k8s/`, `gitops/`, `infra/` |
+| 4. Infrastructure par code | en partie : Kubernetes écrit, Terraform non appliqué | `k8s/`, `gitops/`, `infra/` |
 | 5. Politique de sécurité | fait | `docs/politique-securite.md`, `security/` |
 | 6. Rapport avant / après | fait | `docs/rapport-tests.md` |
 | 7. Documentation | fait | `README.md`, `docs/` |
-| 8. Rapport, présentation, démonstration | rapport rédigé, démonstration jouée, présentation à faire | `docs/rapport-final.md` |
+| 8. Rapport, présentation, démonstration | rapport fait, présentation à préparer | `docs/rapport-final.md` |

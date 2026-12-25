@@ -10,6 +10,9 @@
 | Dépôt | `itsayaah20/pfa-devsecops-secure-cicd` (GitHub, privé) |
 | Version | 1.0 — décembre 2026 |
 
+> Ce document décrit ce qui était **prévu** au départ. Ce qui a réellement été fait, et les écarts (quatre outils au
+> lieu de sept, production sur la VM locale), sont dans le [rapport final](rapport-final.md).
+
 ## Sommaire
 
 **Partie A — Cahier des charges**
