@@ -6,8 +6,8 @@
 |---|---|
 | Autrice | Aya Belkhaouad |
 | Filière | CIR, 5e année, 2026-2027 |
-| École | *[À COMPLÉTER]* |
-| Encadrant | *[À COMPLÉTER]* |
+| École | EMSI-RABAT |
+| Encadrant | Dr. Hatim Jaadouni |
 | Dépôt | `itsayaah20/pfa-devsecops-secure-cicd` (GitHub, privé) |
 
 ## Résumé
