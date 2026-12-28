@@ -24,8 +24,11 @@ jobs:
       - run: pip install -r app/requirements-dev.txt
       - run: ruff check . && ruff format --check .
         working-directory: app
-      - run: pytest --cov=main --cov-report=xml --cov-fail-under=80
+      - run: pytest --cov=main --cov-report=xml --cov-fail-under=80 --junitxml=junit.xml
         working-directory: app
+      - name: Résultats dans le résumé
+        if: always()
+        run: python3 scripts/resume.py tests app
 
   code-scan:
     runs-on: ubuntu-24.04
@@ -54,6 +57,9 @@ jobs:
         with: {version: v0.77.0, scan-type: config, scan-ref: ., format: json, output: reports/trivy-config.json}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: report-code, path: reports/, retention-days: 30}
+      - name: Résultats dans le résumé
+        if: always()
+        run: python3 scripts/resume.py rapports reports gitleaks semgrep trivy-fs trivy-config
 
   image-scan:
     runs-on: ubuntu-24.04
@@ -69,6 +75,9 @@ jobs:
       - name: SBOM CycloneDX
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with: {version: v0.77.0, image-ref: "taskapp:ci", format: cyclonedx, output: sbom.cdx.json}
+      - name: Résultats dans le résumé
+        if: always()
+        run: python3 scripts/resume.py image reports sbom.cdx.json && python3 scripts/resume.py rapports reports trivy-image
       - run: docker save taskapp:ci | gzip > image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: report-image, path: reports/, retention-days: 30}
@@ -95,6 +104,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: {name: report-dast, path: reports/, retention-days: 30}
+      - name: Résultats dans le résumé
+        if: always()
+        run: python3 scripts/resume.py rapports reports zap
 
   gate:   # la décision, et le seul check à rendre obligatoire
     needs: [test, code-scan, image-scan, dast]
@@ -139,7 +151,24 @@ jobs:
           cosign sign --yes "$ref"
           cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$ref"
           echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
-          echo "### Image publiée et signée : \`$ref\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Relire la signature et le SBOM comme le ferait un tiers
+        env: {REF: "${{ steps.push.outputs.ref }}"}
+        run: |
+          signer="$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF"
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify "$REF" --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" > /dev/null
+          cosign verify-attestation --type cyclonedx "$REF" \
+            --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" > /dev/null
+          {
+            echo "## Image publiée et signée"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`$REF\` |"
+            echo "| Signataire | \`$signer\` |"
+            echo "| Signature Cosign | relue et valide |"
+            echo "| SBOM CycloneDX attesté | relu et valide |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   staging:
     needs: publish
@@ -166,6 +195,25 @@ jobs:
           fi
       - name: Smoke test
         run: curl -sSf --retry 10 --retry-delay 3 --retry-all-errors "http://$(hostname -I | cut -d' ' -f1)/readyz"
+      - name: Résultats dans le résumé
+        if: always()
+        run: |
+          url="http://$(hostname -I | cut -d' ' -f1)"
+          {
+            echo "## Staging : $([ "$JOB_STATUS" = success ] && echo "version déployée" || echo "échec du déploiement")"
+            echo "Image attendue : \`$DIGEST\`"
+            echo
+            echo "| Adresse | Réponse |"
+            echo "|---|---|"
+            for path in /healthz /readyz /; do
+              echo "| \`$path\` | $(curl -s -m 10 -o /dev/null -w '%{http_code}' "$url$path" || true) |"
+            done
+            echo
+            echo '```'
+            kubectl -n staging get pods -o custom-columns='POD:.metadata.name,PRET:.status.containerStatuses[0].ready,REDEMARRAGES:.status.containerStatuses[0].restartCount,IMAGE:.spec.containers[0].image' 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env: {JOB_STATUS: "${{ job.status }}"}
 
   promote:
     needs: [publish, staging]
@@ -189,5 +237,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch" && git add gitops/prod && git commit -m "promote: taskapp $DIGEST"
           git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Promotion prod ${GITHUB_SHA::7}" \
-            --body "Image signée, gate OK. Run : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          before=$(git show HEAD~1:gitops/prod/kustomization.yaml | sed -n 's/^ *digest: //p')
+          url=$(gh pr create --base main --head "$branch" --title "Promotion prod ${GITHUB_SHA::7}" \
+            --body "Image signée, gate OK. Run : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          {
+            echo "## Promotion proposée : $url"
+            echo "| | Empreinte de l'image |"
+            echo "|---|---|"
+            echo "| En production | \`$before\` |"
+            echo "| Proposée | \`$DIGEST\` |"
+            echo
+            echo "Pour livrer : fermer puis rouvrir la PR (cela lance son gate), puis la fusionner. Argo CD applique le changement."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -60,7 +60,8 @@ On travaille sur une branche, on ouvre une pull request, on fusionne quand `gate
 
 ## Le gate est rouge, je fais quoi ?
 
-1. Ouvrir le run dans GitHub et lire le résumé du job `gate` : chaque ligne donne l'outil, la règle et le fichier.
+1. Ouvrir le run dans GitHub, onglet **Summary**. Chaque job y affiche ses résultats : tests, constats avec leur fichier,
+   image, déploiement. Le bloc du `gate` liste ce qui bloque.
 2. Corriger (mettre à jour la dépendance, paramétrer la requête, etc.).
 3. Si c'est une fausse alerte : ajouter une exception dans `security/exceptions.json`, avec la raison et une date de fin.
 
@@ -79,6 +80,7 @@ La VM doit être allumée pour que le déploiement se fasse, sinon GitHub annule
 app/                       l'application, ses tests, son Dockerfile
 .github/workflows/         le pipeline
 scripts/gate.py            la décision
+scripts/resume.py          les résultats affichés dans chaque run
 security/                  les seuils et les exceptions
 k8s/, gitops/, policies/   le déploiement
 docs/                      cahier des charges, politique, rapports
