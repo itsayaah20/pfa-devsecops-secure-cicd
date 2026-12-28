@@ -1,11 +1,11 @@
 # À épingler par digest : python:3.13-alpine@sha256:...
-FROM python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56 AS build
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS build
 WORKDIR /build
 COPY requirements.txt .
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt \
  && /venv/bin/pip uninstall -y pip
 
-FROM python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 # Écart volontaire par rapport au guide (section 15.1) : pip est inutile à l'exécution et embarque
 # ses propres urllib3/msgpack/setuptools (CVE HIGH), on le retire donc de l'image finale.
 RUN apk upgrade --no-cache && adduser -D -H -u 10001 app \
