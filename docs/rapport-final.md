@@ -114,25 +114,29 @@ le 25 décembre : publication, signature, déploiement, test de fumée, puis pul
 avait échoué parce que k3s n'avait pas fini de démarrer après l'allumage de la VM ; la relance a réussi. Le job
 attend désormais que k3s réponde avant de déployer (PR #41).
 
-Le 28 décembre, le staging a de nouveau échoué, cette fois parce que k3s ne démarrait plus. Le disque externe qui porte
-la VM s'était déconnecté pendant qu'elle tournait.
+**Panne et reprise du 28 décembre.** Le disque externe qui porte la VM s'est déconnecté pendant qu'elle tournait. La base
+de k3s a été tronquée et le cluster ne démarrait plus. On l'a recréé avec une base neuve, puis tout a été redéployé
+depuis Git : environ 6 minutes pour k3s, Kyverno, les droits du runner et Argo CD, puis Argo CD a remis la production en
+place seul. Le pipeline complet est ensuite repassé au vert (run
+[52316468406](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/52316468406)). Les tâches saisies dans
+l'application n'ont pas été reprises : la base PostgreSQL n'a pas de sauvegarde automatique.
 
 **Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle tourne **sur la même VM**, dans un espace
 séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun accès. Le site
 est en HTTP sur l'adresse privée de la VM.
 
-Vérifications faites le 25 décembre sur la VM :
+Vérifications faites sur la VM le 25 décembre, puis refaites le 28 sur le cluster reconstruit :
 
 | Essai | Résultat |
 |---|---|
 | État dans Argo CD | `Synced`, `Healthy` ; l'application et la base tournent |
 | Lancer une image hors de la liste (`nginx`) | refusée par Kyverno : « Image hors liste » |
 | Lancer un objet non signé de notre propre registre | refusé par Kyverno : « no signatures found » |
-| Arrêter l'application à la main (0 copie) | Argo CD l'a relancée |
+| Arrêter l'application à la main (0 copie) | Argo CD l'a relancée, en 9 secondes environ le 28 décembre |
 
 La liaison d'Argo CD avec le dépôt (clé en lecture seule, projet, application) a été faite à la main sur la VM.
 
-La version en production est celle du 25 décembre au matin (commit `85972d4`), sans l'export CSV ajouté ensuite.
+La version en production est celle du 28 décembre (commit `ac9d8f9`, promue par la PR #44).
 
 **Azure.** Le code Terraform est écrit, accepté par `terraform validate` (1.17.3) et vérifié par Trivy, mais **il n'a
 jamais été appliqué**.
@@ -165,7 +169,7 @@ Sur le code livré, il ne reste aucune faille CRITICAL ou HIGH.
 | La première version avait trop d'outils à expliquer | on est passé à quatre outils |
 | Un outil peut voir une faille sans la bloquer | on a réglé la sévérité et vérifié en essayant de le faire échouer |
 | ZAP était lent sur la VM (jusqu'à 27 min) | on le lance sur les machines de GitHub, environ 3 min |
-| La VM est sur un disque externe qui se déconnecte | cause non corrigée : c'est la principale fragilité du staging |
+| La VM est sur un disque externe lent, qui se déconnecte | sa mémoire n'est plus écrite sur ce disque ; le risque de déconnexion demeure |
 | Windows bloque certains outils sur le poste | ils tournent dans le pipeline |
 | Protéger `main` demande GitHub Pro | règle préparée, pas appliquée |
 | Pas assez de temps ni de crédit pour Azure | production sur la VM locale |

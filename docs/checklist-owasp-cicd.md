@@ -22,7 +22,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **28 décembre 2026**.
 | Risque | Où c'est réglé | Comment le prouver |
 |---|---|---|
 | SEC-1 | [`protection-main.json`](../.github/rulesets/protection-main.json), [`policy.json`](../security/policy.json) | gate rouge sur la PR #27 ; la règle de protection n'est pas appliquée |
-| SEC-2 | clé `argocd-vm` | *Settings → Deploy keys* (« Read-only ») ; page de la 2FA, sans les codes de secours |
+| SEC-2 | clé `argocd-vm-20261228` | *Settings → Deploy keys* (« Read-only ») ; page de la 2FA, sans les codes de secours |
 | SEC-3 | [`requirements.txt`](../app/requirements.txt), [`dependabot.yml`](../.github/dependabot.yml) | les 5 CVE bloquées sur la PR #27. PR Dependabot #34 à #37 reçues le 25 décembre |
 | SEC-4 | [`pipeline.yml`](../.github/workflows/pipeline.yml) | jobs `publish`, `staging` et `promote` sautés sur une PR (run 51768576003) |
 | SEC-5 | `pipeline.yml` (`permissions:`) | extrait du fichier ; sur la VM : `sudo -u runner kubectl auth can-i create pods -n prod` doit répondre `no` |
@@ -32,7 +32,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **28 décembre 2026**.
 | SEC-9 | job `publish`, [`signed-images.yaml`](../policies/signed-images.yaml) | résumé « Image publiée et signée » (run 51768207088) ; les deux tests Kyverno ci-dessous sont **refusés** |
 | SEC-10 | [`gate.py`](../scripts/gate.py) | résumé d'un run et liste de ses artefacts |
 
-Tester Kyverno sur la VM (fait le 25 décembre, les deux pods ont été refusés). Chaque pod respecte les règles de
+Tester Kyverno sur la VM (fait les 25 et 28 décembre, les deux pods ont été refusés). Chaque pod respecte les règles de
 Kubernetes (non root, droits retirés), seule son image pose problème : le refus vient donc bien de Kyverno.
 `--dry-run=server` ne crée rien.
 
@@ -69,7 +69,7 @@ EOF
 ```
 
 Vérifier la signature d'une image, avec **Cosign 3** (la version 2 ne lit pas ce format et répond « no signatures
-found »). Vérifié le 28 décembre sur l'image en production, `sha256:864298f5…` :
+found »). Vérifié le 28 décembre sur l'image du 25, `sha256:864298f5…` :
 
 ```bash
 cosign verify "ghcr.io/itsayaah20/taskapp@sha256:<empreinte>" \
