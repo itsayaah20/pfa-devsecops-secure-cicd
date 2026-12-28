@@ -1,6 +1,6 @@
 # Cahier des charges et état de l'art
 
-**Projet de fin d'année — Sujet 21 : mise en place d'une chaîne CI/CD sécurisée (DevSecOps)**
+**Projet de fin d'année, sujet 21 : mise en place d'une chaîne CI/CD sécurisée (DevSecOps)**
 
 | | |
 |---|---|
@@ -8,14 +8,14 @@
 | Auteur | Aya Belkhaouad |
 | Encadrant | Dr. Hatim Jaadouni |
 | Dépôt | `itsayaah20/pfa-devsecops-secure-cicd` (GitHub, privé) |
-| Version | 1.0 — décembre 2026 |
+| Version | 1.1, décembre 2026 |
 
 > Ce document décrit ce qui était **prévu** au départ. Ce qui a réellement été fait, et les écarts (quatre outils au
 > lieu de sept, production sur la VM locale), sont dans le [rapport final](rapport-final.md).
 
 ## Sommaire
 
-**Partie A — Cahier des charges**
+**Partie A : Cahier des charges**
 
 1. Contexte et problématique
 2. Objectifs
@@ -30,7 +30,7 @@
 11. Risques du projet
 12. Critères d'acceptation
 
-**Partie B — État de l'art**
+**Partie B : État de l'art**
 
 13. Du DevOps au DevSecOps
 14. Le cycle de développement sécurisé et le *shift left*
@@ -46,7 +46,7 @@ Sources
 
 ---
 
-# Partie A — Cahier des charges
+# Partie A : Cahier des charges
 
 ## 1. Contexte et problématique
 
@@ -243,25 +243,13 @@ staging → DAST → quality gate → production → supervision) avec deux choi
 
 ## 9. Politique de sécurité (résumé)
 
-La politique détaillée fera l'objet du livrable 5. Ses principes :
+La politique complète est dans [`politique-securite.md`](politique-securite.md). Les règles posées au départ :
 
-| Sévérité | Décision | Délai de correction proposé* |
-|---|---|---|
-| Secret détecté | Blocage immédiat et **révocation** du secret | 24 h |
-| CRITICAL | Blocage | 48 h |
-| HIGH | Blocage | 7 jours |
-| MEDIUM | Alerte | 30 jours |
-| LOW / INFO | Suivi | Au fil de l'eau |
-
-\* Délais à valider avec l'encadrant.
-
-- **Fail-closed** : rapport absent ou illisible = blocage.
-- **Audit d'abord**, puis **enforce** (phase 5).
-- **Escalade** : certaines règles Bandit classées MEDIUM par l'outil (injection SQL `B608`, `shell=True`…) sont
-  remontées en HIGH.
-- **Exceptions tracées** dans `security/exceptions.json` : outil, identifiant, raison, approbateur et date
-  d'expiration obligatoires. À expiration, le blocage revient automatiquement.
-- **Vulnérabilités sans correctif disponible** : non bloquantes, suivies à part.
+- un secret, un résultat CRITICAL ou HIGH bloque ; MEDIUM et LOW sont signalés ;
+- un rapport absent ou illisible bloque aussi (*fail-closed*) ;
+- on commence en mode **audit**, on passe en mode **bloquant** en phase 5 ;
+- une exception porte toujours un outil, une règle, une raison, un approbateur et une date de fin ;
+- une faille sans correctif disponible ne bloque pas.
 
 ## 10. Planning et livrables
 
@@ -316,53 +304,38 @@ Le projet est considéré comme réussi si la démonstration suivante fonctionne
 
 ---
 
-# Partie B — État de l'art
+# Partie B : État de l'art
 
 ## 13. Du DevOps au DevSecOps
 
-Le **DevOps** rapproche développement et exploitation pour livrer plus souvent et plus sûrement. Il repose sur
-l'automatisation (intégration continue, déploiement continu, infrastructure décrite par code), la mesure et le
-partage des responsabilités. Les métriques DORA (fréquence de déploiement, délai de mise en production, taux
-d'échec des changements, temps de rétablissement) en sont la mesure la plus connue.
+Le **DevOps** automatise l'intégration, le déploiement et l'infrastructure pour livrer plus souvent. Un audit manuel de
+plusieurs jours ne tient pas ce rythme. Le **DevSecOps** place donc les contrôles dans le pipeline :
 
-Le DevOps a accéléré les livraisons sans que la sécurité suive le même rythme : un audit manuel de plusieurs jours
-est incompatible avec plusieurs déploiements quotidiens. Le **DevSecOps** répond à ce décalage en faisant de la
-sécurité une responsabilité partagée et automatisée :
-
-| | Sécurité traditionnelle | DevSecOps |
+| | Sécurité en fin de projet | DevSecOps |
 |---|---|---|
-| Moment | En fin de cycle, avant la mise en production | À chaque étape, dès le poste du développeur |
-| Forme | Audit ou test d'intrusion manuel | Contrôles automatisés dans le pipeline |
-| Responsable | Équipe sécurité séparée | Partagée : développeurs, exploitation, sécurité |
+| Moment | Avant la mise en production | À chaque étape, dès le poste du développeur |
+| Forme | Audit ou test d'intrusion manuel | Contrôles automatisés |
 | Retour au développeur | Jours ou semaines | Minutes, dans la pull request |
-| Décision | Avis d'expert | Politique versionnée (*policy as code*) et *quality gates* |
+| Décision | Avis d'expert | Règles versionnées avec le code |
 
-Le DevSecOps ne supprime pas l'expertise humaine (revue de code, modélisation des menaces, tests d'intrusion
-ponctuels). Il la réserve aux sujets que l'automatisation ne couvre pas.
+La revue de code et le test d'intrusion restent utiles : une règle automatique ne comprend pas la logique métier.
 
 ## 14. Le cycle de développement sécurisé et le *shift left*
 
-Le *shift left* consiste à déplacer les contrôles vers la gauche de la frise du cycle de vie, c'est-à-dire plus
-tôt. Une vulnérabilité détectée pendant l'écriture du code se corrige en quelques minutes par son auteur, qui a
-encore le contexte en tête. La même faille découverte en production impose une analyse d'impact, un correctif en
-urgence, un redéploiement, et parfois une notification aux utilisateurs.
+Le *shift left* consiste à contrôler le plus tôt possible, quand l'auteur a encore son code en tête.
 
-Un SDLC sécurisé place un contrôle à chaque étape :
-
-| Étape | Contrôle | Dans ce projet |
+| Étape | Contrôle | Prévu dans ce projet |
 |---|---|---|
-| Conception | Exigences de sécurité, modélisation des menaces | Ce cahier des charges, OWASP Top 10 CI/CD |
+| Conception | Exigences de sécurité | Ce cahier des charges, OWASP Top 10 CI/CD |
 | Écriture du code | Hooks pre-commit, linters | Gitleaks, Ruff, Bandit |
 | Revue | Pull request, CODEOWNERS | Protection de `main` |
 | Build | SAST, SCA, secrets, IaC | Bandit, Semgrep, Trivy, Checkov |
 | Packaging | Scan d'image, SBOM, signature | Trivy, Cosign |
 | Déploiement | Politiques d'admission | Kyverno, Pod Security Standards |
 | Test | DAST | OWASP ZAP |
-| Exploitation | Supervision, gestion des vulnérabilités | Grafana, DefectDojo, Dependabot |
+| Exploitation | Supervision, suivi des failles | Grafana, DefectDojo, Dependabot |
 
-Le *shift left* a une limite : tout ne peut pas être détecté à gauche. Une mauvaise configuration du serveur ou un
-en-tête de sécurité manquant n'apparaît qu'à l'exécution, d'où la nécessité de garder aussi des contrôles « à
-droite » (DAST, supervision). On parle parfois de *shift everywhere*.
+Tout ne se voit pas à gauche : un en-tête manquant n'apparaît que lorsque l'application tourne, d'où le DAST.
 
 ## 15. Référentiels
 
@@ -376,20 +349,8 @@ droite » (DAST, supervision). On parle parfois de *shift everywhere*.
 | **OWASP Top 10** (applications web) | OWASP | Risques applicatifs les plus fréquents | Règles Semgrep, cibles du DAST |
 | **CIS Benchmarks** Docker / Kubernetes | CIS | Recommandations de configuration | Durcissement de l'image et des pods |
 
-### Les dix risques OWASP Top 10 CI/CD
-
-| Risque | Résumé | Réponse prévue |
-|---|---|---|
-| CICD-SEC-1 Mécanismes de contrôle de flux insuffisants | Du code peut atteindre la production sans revue | PR obligatoire, gate requis, PR de promotion |
-| CICD-SEC-2 Gestion des identités et des accès | Comptes trop nombreux ou trop puissants | 2FA, identité managée, rôles limités |
-| CICD-SEC-3 Abus de la chaîne de dépendances | Paquet malveillant ou confusion de dépendances | Versions figées, Trivy, Dependabot |
-| CICD-SEC-4 Exécution de pipeline empoisonné (PPE) | Une PR modifie le pipeline pour exécuter du code | Dépôt privé, runner jamais utilisé sur PR |
-| CICD-SEC-5 Contrôle d'accès du pipeline insuffisant | Le pipeline a plus de droits que nécessaire | `permissions` minimales, job par job |
-| CICD-SEC-6 Hygiène des identifiants | Secrets en clair, durables, partagés | OIDC, Key Vault, Gitleaks |
-| CICD-SEC-7 Configuration système non sécurisée | Runners et outils mal durcis | Runner non root, hors groupe docker |
-| CICD-SEC-8 Usage non maîtrisé de services tiers | Actions et intégrations non contrôlées | Actions épinglées par SHA |
-| CICD-SEC-9 Validation d'intégrité des artefacts insuffisante | Artefact remplacé entre build et déploiement | Cosign + Kyverno, déploiement par empreinte |
-| CICD-SEC-10 Journalisation et visibilité insuffisantes | Attaque non détectée | Rapports conservés, DefectDojo, notifications |
+Les dix risques OWASP Top 10 CI/CD et la réponse apportée à chacun sont détaillés dans la
+[checklist](checklist-owasp-cicd.md).
 
 ## 16. Les familles de tests de sécurité
 
@@ -484,37 +445,31 @@ que par une empreinte.
 
 ## 21. Synthèse
 
-L'état de l'art fait ressortir trois idées qui guident la conception :
+Trois choix du projet viennent de cet état de l'art :
 
-1. **Détecter tôt, mais aussi tard.** Les contrôles statiques (secrets, SAST, SCA, IaC) donnent un retour en
-   quelques minutes dans la pull request ; le DAST et la supervision couvrent ce qui n'apparaît qu'à l'exécution.
-2. **Décider de façon automatique et explicable.** Une politique versionnée, un gate unique et fail-closed, et des
-   exceptions justifiées et datées évitent à la fois le laxisme et le blocage arbitraire. On démarre en mode
-   audit pour ne pas ralentir l'équipe.
-3. **Protéger la chaîne elle-même.** Les incidents SolarWinds, Codecov et trivy-action montrent que le pipeline
-   est une cible. Épinglage par empreinte, moindre privilège, absence de secrets statiques, signature et contrôle
-   à l'admission répondent directement aux risques OWASP Top 10 CI/CD.
-
-La suite du projet met en œuvre ces principes brique par brique, en mesurant à chaque étape le gain de sécurité
-et le coût en durée de pipeline, pour produire la comparaison avant / après demandée.
+1. **Des contrôles statiques et un DAST.** Les premiers lisent le code et les dépendances ; seul le DAST voit
+   l'application tourner.
+2. **Une seule décision, écrite dans le dépôt.** Elle se lit, se discute en pull request et garde la trace des exceptions.
+3. **Une chaîne traitée comme une cible.** Après SolarWinds, Codecov et trivy-action : actions fixées par empreinte,
+   droits minimaux, images signées et vérifiées avant de démarrer.
 
 ---
 
 ## Sources
 
-- OWASP DevSecOps Guideline — https://owasp.org/www-project-devsecops-guideline/
-- OWASP Top 10 CI/CD Security Risks — https://owasp.org/www-project-top-10-ci-cd-security-risks/
-- OWASP SAMM — https://owaspsamm.org/
-- OWASP Top 10 — https://owasp.org/www-project-top-ten/
-- NIST SP 800-218, *Secure Software Development Framework* — https://csrc.nist.gov/pubs/sp/800/218/final
-- SLSA — https://slsa.dev/
-- OpenSSF — https://openssf.org/
-- FIRST, CVSS — https://www.first.org/cvss/ ; EPSS — https://www.first.org/epss/
-- NIST National Vulnerability Database — https://nvd.nist.gov/
-- CISA, Known Exploited Vulnerabilities — https://www.cisa.gov/known-exploited-vulnerabilities-catalog
-- CycloneDX — https://cyclonedx.org/ ; SPDX — https://spdx.dev/
-- Sigstore (Cosign, Fulcio, Rekor) — https://www.sigstore.dev/
-- CIS Benchmarks — https://www.cisecurity.org/cis-benchmarks
+- OWASP DevSecOps Guideline : https://owasp.org/www-project-devsecops-guideline/
+- OWASP Top 10 CI/CD Security Risks : https://owasp.org/www-project-top-10-ci-cd-security-risks/
+- OWASP SAMM : https://owaspsamm.org/
+- OWASP Top 10 : https://owasp.org/www-project-top-ten/
+- NIST SP 800-218, *Secure Software Development Framework* : https://csrc.nist.gov/pubs/sp/800/218/final
+- SLSA : https://slsa.dev/
+- OpenSSF : https://openssf.org/
+- FIRST, CVSS : https://www.first.org/cvss/ ; EPSS : https://www.first.org/epss/
+- NIST National Vulnerability Database : https://nvd.nist.gov/
+- CISA, Known Exploited Vulnerabilities : https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+- CycloneDX : https://cyclonedx.org/ ; SPDX : https://spdx.dev/
+- Sigstore (Cosign, Fulcio, Rekor) : https://www.sigstore.dev/
+- CIS Benchmarks : https://www.cisecurity.org/cis-benchmarks
 - Documentation officielle : GitHub Actions, Trivy, Semgrep, Bandit, Gitleaks, Checkov, Kyverno, Argo CD,
   OWASP ZAP, DefectDojo
 - Guide de réalisation du projet : `PFA_Sujet21_Guide_DevSecOps.md`

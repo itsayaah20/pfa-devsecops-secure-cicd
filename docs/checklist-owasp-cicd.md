@@ -1,6 +1,6 @@
 # Checklist OWASP Top 10 CI/CD : ce qui protège la chaîne
 
-Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
+Projet TaskApp, PFA sujet 21, phase 5. État au **28 décembre 2026**.
 
 ✅ en place et vérifié · 🟡 en place, preuve à capturer · ⏳ pas encore fait
 
@@ -8,7 +8,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
 |---|---|---|---|
 | SEC-1 Contrôle de flux | du code arrive sans contrôle | pull request, gate, promotion par PR ; **`main` non protégée** | ⏳ |
 | SEC-2 Identités et accès | des comptes trop puissants | clé de déploiement en lecture seule ; 2FA à capturer | 🟡 |
-| SEC-3 Dépendances | un paquet piégé ou vulnérable | versions figées, Trivy, Dependabot configuré | 🟡 |
+| SEC-3 Dépendances | un paquet piégé ou vulnérable | versions figées, Trivy, Dependabot actif | ✅ |
 | SEC-4 Pipeline empoisonné | une PR détourne le pipeline | dépôt privé, VM jamais utilisée sur une PR | ✅ |
 | SEC-5 Droits du pipeline | le pipeline peut trop de choses | lecture seule par défaut, droits job par job | ✅ |
 | SEC-6 Identifiants | des secrets qui traînent | Gitleaks, aucun secret de cloud stocké | ✅ |
@@ -23,7 +23,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **25 décembre 2026**.
 |---|---|---|
 | SEC-1 | [`protection-main.json`](../.github/rulesets/protection-main.json), [`policy.json`](../security/policy.json) | gate rouge sur la PR #27 ; la règle de protection n'est pas appliquée |
 | SEC-2 | clé `argocd-vm` | *Settings → Deploy keys* (« Read-only ») ; page de la 2FA, sans les codes de secours |
-| SEC-3 | [`requirements.txt`](../app/requirements.txt), [`dependabot.yml`](../.github/dependabot.yml) | les 5 CVE bloquées sur la PR #27. **Aucune PR Dependabot reçue** : vérifier *Settings → Code security* |
+| SEC-3 | [`requirements.txt`](../app/requirements.txt), [`dependabot.yml`](../.github/dependabot.yml) | les 5 CVE bloquées sur la PR #27. PR Dependabot #34 à #37 reçues le 25 décembre |
 | SEC-4 | [`pipeline.yml`](../.github/workflows/pipeline.yml) | jobs `publish`, `staging` et `promote` sautés sur une PR (run 51768576003) |
 | SEC-5 | `pipeline.yml` (`permissions:`) | extrait du fichier ; sur la VM : `sudo -u runner kubectl auth can-i create pods -n prod` doit répondre `no` |
 | SEC-6 | [`.gitignore`](../.gitignore), Gitleaks | faux jeton bloqué (PR #27) ; *Settings → Secrets* vide |
