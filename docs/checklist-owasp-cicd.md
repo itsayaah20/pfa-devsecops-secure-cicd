@@ -68,7 +68,8 @@ spec:
 EOF
 ```
 
-Vérifier la signature d'une image :
+Vérifier la signature d'une image, avec **Cosign 3** (la version 2 ne lit pas ce format et répond « no signatures
+found »). Vérifié le 28 décembre sur l'image en production, `sha256:864298f5…` :
 
 ```bash
 cosign verify "ghcr.io/itsayaah20/taskapp@sha256:<empreinte>" \
