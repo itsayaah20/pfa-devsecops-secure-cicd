@@ -141,7 +141,7 @@ Vérifications faites sur la VM le 25 décembre, puis refaites le 28 sur le clus
 
 La liaison d'Argo CD avec le dépôt (clé en lecture seule, projet, application) a été faite à la main sur la VM.
 
-La version en production est celle du 28 décembre (commit `ac9d8f9`, promue par la PR #44).
+La version en production est celle du 28 décembre (promue par la PR #48).
 
 **Azure.** Le code Terraform est écrit, accepté par `terraform validate` (1.17.3) et vérifié par Trivy, mais **il n'a
 jamais été appliqué**.
@@ -216,6 +216,7 @@ production sur un vrai serveur.
 | Avant / après | PR #23 (run 50798289834), PR #27 (run 51768576003) |
 | Gate vert sur le code livré | PR #26 (run 51767936925) |
 | Parcours complet sur `main` : publication, signature, staging, promotion | run 51768207088, PR #29 |
+| Parcours complet avec les résultats affichés par chaque job | run 52337160468, PR #48 |
 | Production : Argo CD, refus de Kyverno, auto-réparation | terminal de la VM, 25 décembre (captures à joindre) |
 | Démonstrations de la première version | PR #16, #17, #19, #20, #21, et le dossier `Screen/` |
 
