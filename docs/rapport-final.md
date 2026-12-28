@@ -118,8 +118,9 @@ attend désormais que k3s réponde avant de déployer (PR #41).
 de k3s a été tronquée et le cluster ne démarrait plus. On l'a recréé avec une base neuve, puis tout a été redéployé
 depuis Git : environ 6 minutes pour k3s, Kyverno, les droits du runner et Argo CD, puis Argo CD a remis la production en
 place seul. Le pipeline complet est ensuite repassé au vert (run
-[52316468406](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/52316468406)). Les tâches saisies dans
-l'application n'ont pas été reprises : la base PostgreSQL n'a pas de sauvegarde automatique.
+[52316468406](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/52316468406)). Aucune tâche n'a
+été perdue : les anciennes bases PostgreSQL ont été relues, intactes et vides. Une vraie application aurait besoin d'une
+sauvegarde automatique, absente ici.
 
 **Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle tourne **sur la même VM**, dans un espace
 séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun accès. Le site
