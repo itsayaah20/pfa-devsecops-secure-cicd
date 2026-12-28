@@ -15,7 +15,7 @@ Projet TaskApp, PFA sujet 21, phase 5. État au **28 décembre 2026**.
 | SEC-7 Configuration | des machines mal réglées | runner et conteneurs non root, réseau fermé | 🟡 |
 | SEC-8 Services tiers | une action GitHub piégée | actions fixées par empreinte | ✅ |
 | SEC-9 Intégrité | l'image est remplacée | image signée, SBOM, Kyverno | ✅ |
-| SEC-10 Visibilité | on ne voit pas l'attaque | résumé du gate, rapports gardés 30 jours | 🟡 |
+| SEC-10 Visibilité | on ne voit pas l'attaque | résultats de chaque job dans le résumé du run, rapports gardés 30 jours | 🟡 |
 
 ## Les preuves, risque par risque
 

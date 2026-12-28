@@ -91,6 +91,10 @@ flowchart LR
 - une faille sans correctif disponible ne bloque pas ;
 - une exception est possible, mais écrite, justifiée et datée.
 
+Chaque job écrit ses résultats dans le résumé du run : tests et couverture, constats avec leur fichier, contenu de
+l'image, pages attaquées, version déployée. Ils sont lus par les mêmes fonctions que le gate, donc un résumé ne peut pas
+contredire la décision.
+
 La règle tient dans un script court, [`gate.py`](../scripts/gate.py). On a commencé en mode « on affiche », puis on
 est passé en mode « on bloque ». Le détail est dans la [politique de sécurité](politique-securite.md).
 
