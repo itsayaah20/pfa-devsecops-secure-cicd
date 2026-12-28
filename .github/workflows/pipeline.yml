@@ -145,12 +145,17 @@ jobs:
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: [self-hosted, staging-vm]
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      # Quand la VM vient de s'allumer, le runner est prêt avant k3s : on attend l'API (8 min au plus)
+      - name: Attendre k3s
+        run: |
+          timeout 480 bash -c 'until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done' ||
+            { echo "::error::k3s ne répond pas. Sur la VM : sudo systemctl status k3s"; exit 1; }
       - name: Déploiement sur k3s
         run: |
           sed -i "s|digest: sha256:.*|digest: $DIGEST|" k8s/staging/kustomization.yaml
