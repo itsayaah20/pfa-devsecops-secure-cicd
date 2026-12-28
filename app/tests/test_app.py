@@ -24,6 +24,13 @@ def test_sql_injection_returns_nothing():
     assert client.get("/api/tasks", params={"q": "' OR '1'='1"}).json() == []
 
 
+def test_nul_byte_is_rejected():
+    # SQLite l'accepte, PostgreSQL non : sans validation, l'application répondait 500
+    assert client.post("/api/tasks", json={"title": "a\x00b"}).status_code == 422
+    for path in ("/", "/api/tasks", "/tasks.csv"):
+        assert client.get(path, params={"q": "\x00"}).status_code == 422
+
+
 def test_xss_is_escaped():
     page = client.get("/", params={"q": '"><script>alert(1)</script>'}).text
     assert "<script>alert(1)" not in page

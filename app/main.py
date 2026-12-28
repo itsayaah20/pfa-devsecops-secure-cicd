@@ -1,8 +1,9 @@
 import csv
 import io
 import os
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -24,8 +25,13 @@ app.mount("/static", StaticFiles(directory=f"{BASE}/static"), name="static")
 templates = Jinja2Templates(directory=f"{BASE}/templates")
 
 
+# PostgreSQL refuse l'octet nul dans un texte : on le rejette à l'entrée (422) au lieu d'échouer en 500
+NO_NUL = r"^[^\x00]*$"
+Search = Annotated[str, Query(pattern=NO_NUL)]
+
+
 class TaskIn(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=120, pattern=NO_NUL)
 
 
 @app.middleware("http")
@@ -68,17 +74,17 @@ def readyz():
 
 
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request, q: str = ""):
+def index(request: Request, q: Search = ""):
     return templates.TemplateResponse(request, "index.html", {"q": q, "tasks": find_tasks(q)})
 
 
 @app.get("/api/tasks")
-def list_tasks(q: str = ""):
+def list_tasks(q: Search = ""):
     return find_tasks(q)
 
 
 @app.get("/tasks.csv")
-def export_tasks(q: str = ""):
+def export_tasks(q: Search = ""):
     """Export CSV (séparateur « ; » et BOM UTF-8 pour Excel), avec le même filtre que la recherche."""
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";", quoting=csv.QUOTE_ALL)
