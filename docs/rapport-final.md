@@ -57,7 +57,7 @@ volontairement simple, le sujet du projet est la chaîne autour.
 
 Elle utilise des requêtes SQL paramétrées, échappe le texte affiché et envoie les en-têtes de sécurité du navigateur.
 La liste s'exporte en CSV ; un titre qui ressemble à une formule de tableur est neutralisé (injection CSV).
-Six tests couvrent la recherche, la validation, l'injection SQL, le XSS, les en-têtes et l'export.
+Sept tests couvrent la recherche, la validation, l'injection SQL, le XSS, les en-têtes, l'export et l'octet nul.
 
 ## 4. Le pipeline
 
@@ -111,7 +111,11 @@ Le détail, risque par risque, est dans la [checklist OWASP CI/CD](checklist-owa
 **Staging.** La VM locale (Ubuntu, k3s) reçoit l'image signée. Le parcours complet a réussi avec la version simplifiée
 le 25 décembre : publication, signature, déploiement, test de fumée, puis pull request de promotion (run
 [51768207088](https://github.com/itsayaah20/pfa-devsecops-secure-cicd/actions/runs/51768207088)). Le premier essai
-avait échoué parce que k3s n'avait pas fini de démarrer après l'allumage de la VM ; la relance a réussi.
+avait échoué parce que k3s n'avait pas fini de démarrer après l'allumage de la VM ; la relance a réussi. Le job
+attend désormais que k3s réponde avant de déployer (PR #41).
+
+Le 28 décembre, le staging a de nouveau échoué, cette fois parce que k3s ne démarrait plus. Le disque externe qui porte
+la VM s'était déconnecté pendant qu'elle tournait.
 
 **Production.** Elle devait être sur Azure. Faute de temps et de crédit, elle tourne **sur la même VM**, dans un espace
 séparé (`prod`). Argo CD y applique ce qui est fusionné dans `gitops/prod`, et le pipeline n'y a aucun accès. Le site
@@ -128,7 +132,10 @@ Vérifications faites le 25 décembre sur la VM :
 
 La liaison d'Argo CD avec le dépôt (clé en lecture seule, projet, application) a été faite à la main sur la VM.
 
-**Azure.** Le code Terraform est écrit et vérifié par Trivy, mais **il n'a jamais été appliqué**.
+La version en production est celle du 25 décembre au matin (commit `85972d4`), sans l'export CSV ajouté ensuite.
+
+**Azure.** Le code Terraform est écrit, accepté par `terraform validate` (1.17.3) et vérifié par Trivy, mais **il n'a
+jamais été appliqué**.
 
 ## 7. Les résultats
 
@@ -158,6 +165,7 @@ Sur le code livré, il ne reste aucune faille CRITICAL ou HIGH.
 | La première version avait trop d'outils à expliquer | on est passé à quatre outils |
 | Un outil peut voir une faille sans la bloquer | on a réglé la sévérité et vérifié en essayant de le faire échouer |
 | ZAP était lent sur la VM (jusqu'à 27 min) | on le lance sur les machines de GitHub, environ 3 min |
+| La VM est sur un disque externe qui se déconnecte | cause non corrigée : c'est la principale fragilité du staging |
 | Windows bloque certains outils sur le poste | ils tournent dans le pipeline |
 | Protéger `main` demande GitHub Pro | règle préparée, pas appliquée |
 | Pas assez de temps ni de crédit pour Azure | production sur la VM locale |
@@ -168,10 +176,11 @@ pas s'il protège quelque chose.
 ## 9. Les limites
 
 - Rien n'empêche techniquement de fusionner une pull request rouge.
-- La production n'a pas de HTTPS et partage la VM du staging.
+- La production n'a pas de HTTPS et partage la VM du staging : si la VM s'arrête, les deux tombent.
 - La mise en place d'Argo CD sur la VM n'est pas automatisée par un script.
 - ZAP attaque une copie de l'application lancée pendant le pipeline, pas le staging : la configuration réseau de
   Kubernetes n'est pas testée par le DAST.
+- Les tests unitaires utilisent SQLite : ils ont laissé passer une erreur propre à PostgreSQL (voir le rapport de tests).
 - En retirant Checkov et Bandit, on a moins de règles de durcissement et un seul outil pour le code.
 - Les résultats ne sont pas rassemblés dans un tableau de bord (DefectDojo, Grafana non installés).
 - Pas de haute disponibilité ni de sauvegarde de la base.

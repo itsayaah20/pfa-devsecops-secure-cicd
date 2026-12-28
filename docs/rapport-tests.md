@@ -1,7 +1,7 @@
 # Rapport de tests : avant / après
 
 Projet TaskApp, PFA « chaîne CI/CD sécurisée ». Tous les chiffres viennent des exécutions GitHub Actions du dépôt,
-mises à jour le 25 décembre 2026.
+mises à jour le 28 décembre 2026.
 
 ## La question
 
@@ -72,7 +72,17 @@ Exécution [51767936925](https://github.com/itsayaah20/pfa-devsecops-secure-cicd
 - restent 5 `MEDIUM` et 8 `LOW` de configuration, et 4 `LOW` et 3 `INFO` vus par ZAP : affichés, non bloquants ;
 - une exception : Trivy `AZU-0047` (ports 80 et 443 ouverts exprès pour un site public), valable jusqu'au 30/06/2027.
 
-Les 5 tests passent et couvrent 100 % de l'application (mesure locale du 25/12).
+Les 5 tests de cette version passent et couvrent 100 % de l'application (mesure locale du 25/12). Deux tests ont été
+ajoutés depuis : l'export CSV et l'octet nul.
+
+## Un défaut que la chaîne n'a pas vu
+
+Le 28 décembre, un essai à la main avec PostgreSQL a montré qu'un octet nul (`%00`) dans un titre ou une recherche
+faisait répondre 500 à l'application, sur quatre points d'entrée. Le gate était pourtant vert : le code n'a pas de motif
+dangereux pour Semgrep, et les tests tournent sur SQLite, qui accepte ce caractère alors que PostgreSQL le refuse.
+
+L'application répond maintenant 422, et un test le vérifie (PR #41). Ce n'est pas une fuite de données, mais une erreur
+que n'importe quel visiteur pouvait provoquer. À retenir : tester avec la même base qu'en production.
 
 ## La première version
 
@@ -96,6 +106,7 @@ démonstration.
 - La fusion d'une pull request rouge reste possible : protéger `main` demande GitHub Pro.
 - Les failles sont des cas d'école. Elles montrent que les contrôles fonctionnent, pas que tout serait détecté.
 - Le projet est mené seul, sans relecture par une autre personne.
+- Les tests unitaires utilisent SQLite, pas PostgreSQL.
 - Les résultats ne sont pas centralisés ni suivis dans le temps.
 
 ## Refaire les mesures
