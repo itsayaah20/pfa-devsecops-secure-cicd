@@ -10,7 +10,7 @@ echo "$SHA  r.tgz" | sha256sum -c -
 sudo -u runner tar xzf r.tgz && rm r.tgz
 ./bin/installdependencies.sh
 sudo -u runner ./config.sh --unattended --url "$1" --token "$2" --labels staging-vm --name staging-vm --replace
-# Podman rootless et kubectl ont besoin de ces variables dans le service
+# kubectl a besoin de KUBECONFIG dans le service pour joindre k3s
 printf 'XDG_RUNTIME_DIR=/run/user/%s\nKUBECONFIG=/home/runner/.kube/config\n' "$(id -u runner)" >> .env
 ./svc.sh install runner
 ./svc.sh start

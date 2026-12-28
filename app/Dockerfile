@@ -1,4 +1,4 @@
-# À épingler par digest : python:3.13-alpine@sha256:...
+# Image de base figée par empreinte ; Dependabot propose les mises à jour de la 3.13
 FROM python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e AS build
 WORKDIR /build
 COPY requirements.txt .
@@ -6,8 +6,8 @@ RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements
  && /venv/bin/pip uninstall -y pip
 
 FROM python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
-# Écart volontaire par rapport au guide (section 15.1) : pip est inutile à l'exécution et embarque
-# ses propres urllib3/msgpack/setuptools (CVE HIGH), on le retire donc de l'image finale.
+# pip est inutile à l'exécution et embarque ses propres urllib3/msgpack/setuptools (CVE HIGH) :
+# on le retire de l'image finale.
 RUN apk upgrade --no-cache && adduser -D -H -u 10001 app \
  && python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
 COPY --from=build /venv /venv
